@@ -117,6 +117,10 @@ Source formatting and tests for supported syntax belong here; type-checker imple
 
 Before an authorized transfer, coordinate in [historical Oreslang migration issue #26](https://github.com/ores-truffle-oreslang/.github/issues/26) and review the authorized runbook. Record source/target administrators, numeric ID, exact SHA/tree, history, visibility, access, rulesets, open PRs/issues, releases, packages, consumers, CI/billing/runners, secrets, deploy keys, apps, webhooks, Pages and rollback ownership. Verify unchanged ID/history/tree and restored controls afterward; execute exact-head tests before changing consumers. Zero-step jobs are NOT_EXECUTED; host-only and source-free checks do not certify compiled guest execution or production capabilities.
 
+## CLI crate layout
+
+The shared formatter library remains at `src/lib.rs`. The single CLI implementation lives at `cli/src/main.rs`; the standalone `cli/Cargo.toml` exposes `atto-format`, `oresfmt`, and `oreslang-format`. Root Cargo targets retain the two historical executable names and reference the same implementation. Build the standalone CLI with `cargo build --manifest-path cli/Cargo.toml --locked`. Packaging metadata does not certify a release; MCP, agent, proto and formal directories are reserved. The existing browser Wasm implementation remains unchanged.
+
 ## CLI contract
 
 Intended public command: `atto format`, with the Rust formatter maintained in this repository. The pinned v1 command inventory omits `format`; this is a documentation gap, not evidence of launcher registration. Preserve existing formatting modes and argument semantics; do not claim compiler-equivalent formatting without the real round-trip evidence documented above. Record the direct executable name and all actual options in component help; qualification must compare direct and launcher-mediated operations once routing exists.
@@ -127,4 +131,4 @@ Candidate v1 sources: [commands](https://github.com/atto-lang/atto-cli-spec.md/b
 
 ### Detailed arguments and options
 
-The companion [command reference PR #125](https://github.com/atto-lang/atto-format.rs/pull/125) adds `docs/CLI_REFERENCE.md` with repository-local source/README evidence and outstanding qualification gaps. That document is a separate candidate, not an installed interface. Use it alongside the [central recovered command reference PR #6](https://github.com/atto-lang/atto-cli-spec.md/pull/6). Once both documentation changes are integrated, keep the local reference and central registry synchronized; do not duplicate or independently redefine flag semantics.
+The merged [repository-local command reference](docs/CLI_REFERENCE.md) (PR #125) records source-observed arguments, options, and remaining qualification gaps. Keep it synchronized with the [central recovered command reference](https://github.com/atto-lang/atto-cli-spec.md/pull/6). Neither documentation nor layout alone establishes release or launcher qualification; do not independently redefine flag semantics.
