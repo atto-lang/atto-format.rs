@@ -1,0 +1,6 @@
+# Draft inventory only; no MCP server or registration authority.
+schema_version = "1"
+status = "unimplemented"
+
+[mcp]
+name = "atto-format"
