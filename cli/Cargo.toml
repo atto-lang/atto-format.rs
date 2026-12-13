@@ -1,0 +1,23 @@
+[package]
+name = "atto-format-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "oresfmt"
+path = "src/bin/oresfmt.rs"
+
+[[bin]]
+name = "oreslang-format"
+path = "src/bin/oreslang-format.rs"
+
+[[bin]]
+name = "atto-format"
+path = "src/main.rs"
+
+[dependencies]
+oreslang-format = { path = ".." }

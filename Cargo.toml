@@ -16,11 +16,11 @@ crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "oresfmt"
-path = "src/bin/oresfmt.rs"
+path = "cli/src/bin/oresfmt.rs"
 
 [[bin]]
 name = "oreslang-format"
-path = "src/bin/oreslang-format.rs"
+path = "cli/src/bin/oreslang-format.rs"
 
 [profile.release]
 lto = "thin"
