@@ -120,3 +120,15 @@ Before an authorized transfer, coordinate in [historical Oreslang migration issu
 ## CLI crate layout
 
 The shared formatter library remains at `src/lib.rs`. The single CLI implementation lives at `cli/src/main.rs`; the standalone `cli/Cargo.toml` exposes `atto-format`, `oresfmt`, and `oreslang-format`. Root Cargo targets retain the two historical executable names and reference the same implementation. Build the standalone CLI with `cargo build --manifest-path cli/Cargo.toml --locked`. Packaging metadata does not certify a release; MCP, agent, proto and formal directories are reserved. The existing browser Wasm implementation remains unchanged.
+
+## CLI contract
+
+Intended public command: `atto format`, with the Rust formatter maintained in this repository. The pinned v1 command inventory omits `format`; this is a documentation gap, not evidence of launcher registration. Preserve existing formatting modes and argument semantics; do not claim compiler-equivalent formatting without the real round-trip evidence documented above. Record the direct executable name and all actual options in component help; qualification must compare direct and launcher-mediated operations once routing exists.
+
+### Specification and qualification
+
+Candidate v1 sources: [commands](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/commands-v1.md), [dispatch](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/dispatch-v1.md), [manifest/distribution](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/cli-manifest-v1.md), [Rust repository layout](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/repository-layout-v1.md), [conformance](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/conformance-v1.md). These are contract requirements, not release evidence. The component owns its parser; generic dispatch preserves native arguments and structured stdout. Managed installation requires a reviewed exact-version catalog, verified artifacts and qualified direct/launcher operation tests; layout/help alone is not qualification. Record unsupported and not-executed cases explicitly.
+
+### Detailed arguments and options
+
+The merged [repository-local command reference](docs/CLI_REFERENCE.md) (PR #125) records source-observed arguments, options, and remaining qualification gaps. Keep it synchronized with the [central recovered command reference](https://github.com/atto-lang/atto-cli-spec.md/pull/6). Neither documentation nor layout alone establishes release or launcher qualification; do not independently redefine flag semantics.
