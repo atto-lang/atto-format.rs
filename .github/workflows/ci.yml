@@ -27,10 +27,23 @@ jobs:
           node --test tests/*.test.mjs
       - name: Run native Rust method spelling regression
         run: cargo test --locked --offline --test method_spelling_forward_port
+      - name: Explicit negative suspension color formatter regression
+        run: cargo test --locked --offline --test nos_color_pilot
       - name: Pipeline match delimiter and idempotence regression
         run: cargo test --locked --offline --lib match_switch::tests::preserves_pipeline_match_outer_delimiters_and_mixed_arm_commas
       - name: Membership match delimiter and idempotence regression
         run: cargo test --locked --offline --lib match_switch::tests::membership_arms_preserve_list_commas_and_type_lists
+      - name: Zero-arity lambda source fidelity and idempotence
+        run: cargo test --locked --offline --test zero_arity_lambda_sugar
+      - name: Standalone CLI crate and compatibility aliases
+        run: |
+          cargo test --manifest-path cli/Cargo.toml --locked --offline
+          cargo test --locked --offline --test cli_alias_parity
+          cargo test --locked --offline --test cli_rejection_safety
+          cargo build --manifest-path cli/Cargo.toml --locked --offline
+          cli/target/debug/atto-format --help > /tmp/atto-format-help
+          cli/target/debug/oresfmt --help > /tmp/oresfmt-help
+          cmp /tmp/atto-format-help /tmp/oresfmt-help
       - name: Real compiler conformance must not be inferred from JS-only checks
         run: |
           echo "Node golden tests are not a real parser/guest ABI proof."

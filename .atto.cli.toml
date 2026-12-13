@@ -1,0 +1,15 @@
+schema_version = "1"
+
+[package]
+name = "atto-format"
+version = "0.1.0"
+kind = "cli"
+description = "AttoLang source formatter"
+license = "MIT"
+
+[package.repository]
+vcs = "git"
+url = "https://github.com/atto-lang/atto-format.rs"
+
+[cli]
+name = "atto-format"
