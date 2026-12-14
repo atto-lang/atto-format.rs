@@ -37,6 +37,11 @@ jobs:
         run: cargo test --locked --offline --test zero_arity_lambda_sugar
       - name: One-space using scopes and canonical two-space indentation
         run: cargo test --locked --offline --test using_indentation
+      - name: Prove weighted resource indentation with Z3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/check-using-indentation.py
       - name: Standalone CLI crate and compatibility aliases
         run: |
           cargo test --manifest-path cli/Cargo.toml --locked --offline
