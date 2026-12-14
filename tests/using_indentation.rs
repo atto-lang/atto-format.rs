@@ -194,3 +194,45 @@ fn explicit_named_stream_receive_arms_keep_operators_and_binding_tokens() {
         assert!(format_source(invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn exhaustive_mixed_scopes_restore_exact_columns_and_preserve_tokens() {
+    // Each base-3 digit selects an ordinary brace, keyword, or using scope.
+    // Test all 1,092 nonempty sequences up to depth six against an
+    // independent weighted-stack oracle, including siblings after each pop.
+    let mut cases = 0;
+    for depth in 1..=6u32 {
+        for mut pattern in 0..3usize.pow(depth) {
+            let mut input = String::from("fnc run() -> void {\n");
+            let mut expected = input.clone();
+            let mut stack = Vec::new();
+            let mut column = 2usize;
+            for i in 0..depth {
+                let kind = pattern % 3;
+                pattern /= 3;
+                let (header, close, weight) = match kind {
+                    0 => ("loop {".to_string(), "}", 2),
+                    1 => ("if ready then".to_string(), "fi", 2),
+                    _ => (format!("using acquire({i}) as resource_{i} {{"), "}", 1),
+                };
+                input.push_str(&format!("\t{header}\n"));
+                expected.push_str(&format!("{}{header}\n", " ".repeat(column)));
+                stack.push((close, weight));
+                column += weight;
+            }
+            let leaf = "consume(\"using fake as resource { }\");";
+            input.push_str(&format!("{leaf}\n"));
+            expected.push_str(&format!("{}{leaf}\n", " ".repeat(column)));
+            while let Some((close, weight)) = stack.pop() {
+                column -= weight;
+                input.push_str(&format!("{close}\nwork();\n"));
+                expected.push_str(&format!("{pad}{close}\n{pad}work();\n", pad = " ".repeat(column)));
+            }
+            input.push_str("return;\n}\n");
+            expected.push_str("  return;\n}\n");
+            golden(&input, &expected);
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 1092);
+}
