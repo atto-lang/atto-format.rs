@@ -26,4 +26,4 @@ Paired controls: ordinary quotes and backticks, annotation @Doc, #symbol, || lam
 
 Run real parse round-trip and idempotence, and compare emitted guest artifacts for rewrites where the compiler supports them. Host-only golden checks are not guest evidence. Implementation priority: integrate the shared lexical mode scanner into every formatter pass consuming lexical spans; no blanket regex replacements or delimiter detection inside comments or old strings.
 
-Status: NOT_EXECUTED. Formatter implementation remains pending.
+Status: NOT_EXECUTED. An interim `pipe_template_guard` runs before all transformations and rejects visible `@|`/`@@` introducers (including nested legacy backtick interpolation) rather than risk changing payload bytes. Ordinary quoted strings/comments are skipped; if legacy raw-fence or malformed lexical boundaries are ambiguous in a file containing possible introducers, the guard conservatively rejects. Full opaque-span formatting and executable compiler equivalence remain pending. Rust regressions are staged in `tests/pipe_template_guard.rs`; no local Rust toolchain available.

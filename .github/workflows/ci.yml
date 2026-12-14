@@ -25,6 +25,8 @@ jobs:
         run: |
           node --version
           node --test tests/*.test.mjs
+      - name: Fail-closed pipe-template boundary regression
+        run: cargo test --locked --offline --test pipe_template_guard
       - name: Run native Rust method spelling regression
         run: cargo test --locked --offline --test method_spelling_forward_port
       - name: Explicit negative suspension color formatter regression
