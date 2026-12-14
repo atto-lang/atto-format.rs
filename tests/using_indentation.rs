@@ -178,3 +178,19 @@ fn mixed_scope_depths_have_exact_weighted_indentation_and_restore_the_parent() {
         golden(&input, &expected);
     }
 }
+
+#[test]
+fn explicit_named_stream_receive_arms_keep_operators_and_binding_tokens() {
+    let input = "fnc run() -> void {\nusing acquire() as stream {\nselect {\nwhen stream >> val item -> {\nconsume(item);\n}\n}\n}\n}\n";
+    let expected = "fnc run() -> void {\n  using acquire() as stream {\n   select {\n     when stream >> val item -> {\n       consume(item);\n     }\n   }\n  }\n}\n";
+    golden(input, expected);
+    for invalid in [
+        "select { when stream > > val item -> {} }",
+        "select { when stream >> val item - > {} }",
+        "select { when stream >> val item => {} }",
+        "select { when stream >> val -> {} }",
+        "select { when stream >> val item -> consume(item); }",
+    ] {
+        assert!(format_source(invalid).is_err(), "{invalid}");
+    }
+}

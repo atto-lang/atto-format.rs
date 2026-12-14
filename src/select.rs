@@ -133,9 +133,36 @@ fn matching_select_end(tokens: &[Token<'_>], over: usize) -> Option<usize> {
     None
 }
 
+// Preserve the explicit stream-receive header used in the stdio demo:
+// when stream >> val item -> { ... }
+// Keep this deliberately bounded to named sources and named bindings. Do not
+// reinterpret a shift expression, add a colon, or repair malformed operators.
+fn stream_receive_body(tokens: &[Token<'_>], arm: usize, limit: usize) -> Option<usize> {
+    fn identifier(s: &str) -> bool {
+        s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && s.chars().all(|c| c.is_alphanumeric() || c == '_')
+    }
+    let body = arm.checked_add(8)?;
+    if body >= limit {
+        return None;
+    }
+    let t = tokens.get(arm..=body)?;
+    (matches!(t[0].text, "when" | "on" | "case")
+        && identifier(t[1].text)
+        && t[2].text == ">" && t[3].text == ">" && t[2].end == t[3].start
+        && matches!(t[4].text, "val" | "let" | "const")
+        && identifier(t[5].text)
+        && t[6].text == "-" && t[7].text == ">" && t[6].end == t[7].start
+        && t[8].text == "{")
+        .then_some(body)
+}
+
 fn is_arm_start(tokens: &[Token<'_>], index: usize) -> bool {
     match tokens[index].text {
         "when" | "case" | "on" => {
+            if stream_receive_body(tokens, index, tokens.len()).is_some() {
+                return true;
+            }
             if tokens.get(index + 1).is_some_and(|token| {
                 matches!(
                     token.text,
@@ -353,7 +380,9 @@ pub(crate) fn normalize(source: &str) -> Result<String, FormatError> {
                 Some("readch" | "writech" | "await" | "timeout" | "cancelled")
             );
 
-            let (body, header_end) = if readiness_without_colon {
+            let (body, header_end) = if let Some(body) = stream_receive_body(&tokens, arm, close) {
+                (body, tokens[body - 1].end)
+            } else if readiness_without_colon {
                 // timeout/cancelled have no ':' separator and the compiler
                 // requires a braced body. Fail closed rather than guessing
                 // where an unbraced cancellation expression ends.
