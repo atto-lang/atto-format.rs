@@ -1,0 +1,37 @@
+name: Compiled Rust-to-Wasm formatter equivalence (scalar guest)
+on:
+  pull_request:
+    paths: ['src/**', 'cli/**', 'Cargo.toml', 'Cargo.lock', 'scripts/check-compiled-rust-wasm-format-equivalence.mjs', '.github/workflows/compiled-rust-wasm-format-equivalence.yml']
+  push:
+    branches: [main]
+    paths: ['src/**', 'cli/**', 'Cargo.toml', 'Cargo.lock', 'scripts/check-compiled-rust-wasm-format-equivalence.mjs', '.github/workflows/compiled-rust-wasm-format-equivalence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute original and formatted scalar Wasm guests
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUST_SHA: 99f0cd5aacae8854fd6bc626a920855e78d5525c
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='FORMATTER_SOURCE %H %T'
+          compiler="$RUNNER_TEMP/atto-rust"
+          git init "$compiler"
+          git -C "$compiler" fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$RUST_SHA"
+          git -C "$compiler" checkout --detach FETCH_HEAD
+          test "$(git -C "$compiler" rev-parse HEAD)" = "$RUST_SHA"
+          git -C "$compiler" log -1 --format='COMPILER_SOURCE %H %T'
+          cargo build --manifest-path cli/Cargo.toml --locked --offline --bin atto-format
+          cargo build --manifest-path "$compiler/Cargo.toml" --locked --bin attoc
+          node scripts/check-compiled-rust-wasm-format-equivalence.mjs cli/target/debug/atto-format "$compiler/target/debug/attoc"
+          git diff --exit-code
