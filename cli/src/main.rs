@@ -1,15 +1,16 @@
-use oreslang_format::{format_source, is_formatted};
+use oreslang_format::{FormatError, format_source, format_source_with_mtd};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 const HELP: &str = r#"oresfmt - the canonical Oreslang formatter
 
 USAGE:
-    oresfmt [--dry-run | --write | --check | --stdout] [safety flags] <path>...
+    oresfmt [--dry-run | --write | --check | --stdout | --analyze] [safety flags] <path>...
     oresfmt [--check] -
 
 MODES:
@@ -17,6 +18,12 @@ MODES:
     --write     Rewrite files in place after Git safety checks
     --check     Do not write files; exit 1 if any input is not canonical
     --stdout    Print one formatted file to stdout instead of writing it
+    --analyze   Run compiler static diagnostics without executing or modifying source
+                Uses ORESLANG_BIN (default: oreslang-core) with --analyze
+                Limits each file to ORESFMT_ANALYZE_TIMEOUT_SECS (default: 300)
+
+MIGRATION:
+    --insert-mtd  Insert optional 'mtd' before bare class/actor methods
 
 WRITE SAFETY:
     --ok-to-mod-dirty-files
@@ -34,9 +41,9 @@ OTHER:
 
 PATHS:
     Files are formatted directly. Directories are traversed recursively and
-    only *.ores files are selected. '-' reads stdin and writes stdout.
+    *.atto and legacy *.ores files are selected. '-' reads stdin and writes stdout.
 
-There are intentionally no style flags or configuration files.
+There are intentionally no general style flags or configuration files.
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +52,7 @@ enum Mode {
     Write,
     Check,
     Stdout,
+    Analyze,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -67,13 +75,45 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(err) => {
             eprintln!("oresfmt: {err}");
-            ExitCode::from(2)
+            // Syntax/formatting rejection is an ordinary input failure.
+            // Keep usage, Git-policy, filesystem and process failures distinct.
+            let rejected = err.is::<FormatError>() || err.is::<FileFormatError>();
+            ExitCode::from(if rejected { 1 } else { 2 })
         }
     }
 }
 
+/// A source rejection attributed to the file that caused it, so a multi-file
+/// run names the offending path. Still exit status 1 (rejected source).
+#[derive(Debug)]
+struct FileFormatError {
+    path: PathBuf,
+    inner: FormatError,
+}
+
+impl std::fmt::Display for FileFormatError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.inner)
+    }
+}
+
+impl std::error::Error for FileFormatError {}
+
+fn format_file(path: &Path, input: &str, insert_mtd: bool) -> Result<String, FileFormatError> {
+    let result = if insert_mtd {
+        format_source_with_mtd(input)
+    } else {
+        format_source(input)
+    };
+    result.map_err(|inner| FileFormatError {
+        path: path.to_path_buf(),
+        inner,
+    })
+}
+
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut mode = Mode::DryRun;
+    let mut insert_mtd = false;
     let mut explicit_mode: Option<&'static str> = None;
     let mut policy = WritePolicy::default();
     let mut paths = Vec::new();
@@ -97,9 +137,13 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                     "--check" => {
                         select_mode(&mut mode, &mut explicit_mode, Mode::Check, "--check")?
                     }
+                    "--analyze" => {
+                        select_mode(&mut mode, &mut explicit_mode, Mode::Analyze, "--analyze")?
+                    }
                     "--stdout" => {
                         select_mode(&mut mode, &mut explicit_mode, Mode::Stdout, "--stdout")?
                     }
+                    "--insert-mtd" => insert_mtd = true,
                     "--ok-to-mod-dirty-files" => policy.allow_dirty_tracked = true,
                     "--ok-to-mod-untracked-files" => policy.allow_untracked = true,
                     "--ok-to-mod-outside-git" => policy.allow_outside_git = true,
@@ -130,7 +174,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
 
     if paths.is_empty() {
         return Err(
-            "no input paths; pass one or more .ores files/directories, or '-' for stdin".into(),
+            "no input paths; pass one or more .atto/.ores files or directories, or '-' for stdin".into(),
         );
     }
 
@@ -138,6 +182,10 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         && (policy.allow_dirty_tracked || policy.allow_untracked || policy.allow_outside_git)
     {
         return Err("write-safety override flags require --write".into());
+    }
+
+    if mode == Mode::Analyze && insert_mtd {
+        return Err("--insert-mtd cannot be combined with --analyze".into());
     }
 
     let has_stdin = paths
@@ -148,13 +196,17 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     }
 
     if has_stdin {
-        if mode == Mode::Write {
-            return Err("--write cannot be used with stdin".into());
+        if mode == Mode::Write || mode == Mode::Analyze {
+            return Err("--write/--analyze cannot be used with stdin".into());
         }
 
         let mut input = String::new();
         io::stdin().read_to_string(&mut input)?;
-        let formatted = format_source(&input)?;
+        let formatted = if insert_mtd {
+            format_source_with_mtd(&input)?
+        } else {
+            format_source(&input)?
+        };
 
         if mode == Mode::Check {
             return Ok(if formatted == input {
@@ -173,18 +225,26 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             return Err("--stdout requires exactly one filesystem file".into());
         }
         let input = fs::read_to_string(&paths[0])?;
-        let formatted = format_source(&input)?;
+        let formatted = format_file(&paths[0], &input, insert_mtd)?;
         io::stdout().write_all(formatted.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     }
 
-    let files = collect_files(&paths)?;
+    // Exit 2 means "inconclusive" in analyze mode, so a run that analyzed nothing
+    // must not be able to report it. Argument errors above remain usage errors.
+    let files = match collect_files(&paths) {
+        Ok(files) => files,
+        Err(error) if mode == Mode::Analyze => return Ok(analysis_setup_failure(error)),
+        Err(error) => return Err(error),
+    };
 
     match mode {
+        Mode::Analyze => Ok(run_analysis(files).unwrap_or_else(analysis_setup_failure)),
         Mode::DryRun => {
             for path in files {
                 let input = fs::read_to_string(&path)?;
-                if !is_formatted(&input)? {
+                let formatted = format_file(&path, &input, insert_mtd)?;
+                if formatted != input {
                     println!("would format {}", path.display());
                 }
             }
@@ -194,7 +254,8 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             let mut dirty = false;
             for path in files {
                 let input = fs::read_to_string(&path)?;
-                if !is_formatted(&input)? {
+                let formatted = format_file(&path, &input, insert_mtd)?;
+                if formatted != input {
                     eprintln!("needs formatting: {}", path.display());
                     dirty = true;
                 }
@@ -205,7 +266,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                 ExitCode::SUCCESS
             })
         }
-        Mode::Write => write_files(files, policy),
+        Mode::Write => write_files(files, policy, insert_mtd),
         Mode::Stdout => unreachable!("handled above"),
     }
 }
@@ -230,12 +291,13 @@ fn select_mode(
 fn write_files(
     files: Vec<PathBuf>,
     policy: WritePolicy,
+    insert_mtd: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut changes = Vec::new();
 
     for path in files {
         let input = fs::read_to_string(&path)?;
-        let formatted = format_source(&input)?;
+        let formatted = format_file(&path, &input, insert_mtd)?;
         if formatted != input {
             changes.push((path, input, formatted));
         }
@@ -446,6 +508,202 @@ fn git_file_state(path: &Path) -> Result<GitFileState, Box<dyn std::error::Error
     }
 }
 
+/// Set on every compiler process so a wrapper, copy or hard link that leads back
+/// to the formatter stops at one level instead of spawning without bound.
+const ANALYZE_GUARD_ENV: &str = "ORESFMT_ANALYZE_ACTIVE";
+const ANALYZE_TIMEOUT_ENV: &str = "ORESFMT_ANALYZE_TIMEOUT_SECS";
+const DEFAULT_ANALYZE_TIMEOUT_SECS: u64 = 300;
+const MAX_ANALYZE_TIMEOUT_SECS: u64 = 86_400;
+
+fn analysis_setup_failure(error: Box<dyn std::error::Error>) -> ExitCode {
+    eprintln!("oresfmt: {error}");
+    ExitCode::from(1)
+}
+
+fn run_analysis(files: Vec<PathBuf>) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    if env::var_os(ANALYZE_GUARD_ENV).is_some() {
+        return Err("compiler re-entered the formatter; recursive analysis refused".into());
+    }
+    let timeout = analysis_timeout()?;
+    let requested = env::var_os("ORESLANG_BIN").unwrap_or_else(|| "oreslang-core".into());
+    let compiler = resolve_compiler(Path::new(&requested))?;
+    if fs::canonicalize(&compiler)? == fs::canonicalize(env::current_exe()?)? {
+        return Err("ORESLANG_BIN resolves to the formatter; recursive analysis refused".into());
+    }
+
+    // Preserve the compiler-owned analysis outcomes across multiple files:
+    // 0 = all verified in the backend's explicitly supported subset,
+    // 1 = any source/compilation/process failure,
+    // 2 = at least one inconclusive result, with no failures.
+    // Never coerce "inconclusive" to either success or a syntax failure.
+    let mut outcome: u8 = 0;
+    for path in files {
+        let mut command = Command::new(&compiler);
+        command
+            .arg("--analyze")
+            .arg(compiler_path_argument(&path))
+            .env(ANALYZE_GUARD_ENV, "1")
+            .stdin(Stdio::null());
+        let mut child = match spawn_retrying_busy(&mut command) {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!(
+                    "oresfmt: cannot run compiler {} for {}: {error}",
+                    compiler.display(),
+                    path.display()
+                );
+                outcome = 1;
+                continue;
+            }
+        };
+        match wait_with_timeout(&mut child, timeout)? {
+            Some(status) if status.success() => {}
+            Some(status) if status.code() == Some(2) => {
+                eprintln!("oresfmt: analysis inconclusive: {}", path.display());
+                if outcome == 0 {
+                    outcome = 2;
+                }
+            }
+            Some(_) => outcome = 1,
+            None => {
+                eprintln!(
+                    "oresfmt: analysis timed out after {}s: {}",
+                    timeout.as_secs(),
+                    path.display()
+                );
+                outcome = 1;
+            }
+        }
+    }
+    Ok(ExitCode::from(outcome))
+}
+
+/// Retries briefly when the kernel reports the executable as open for writing.
+/// A just-written wrapper script can hit this while any concurrently forked
+/// process still holds the writer's descriptor.
+fn spawn_retrying_busy(command: &mut Command) -> std::io::Result<Child> {
+    // Make every Unix compiler and its ordinary descendants a separate signal
+    // group, so a timeout cannot leave the compiler's direct children behind.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match command.spawn() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn analysis_timeout() -> Result<Duration, Box<dyn std::error::Error>> {
+    let Some(value) = env::var_os(ANALYZE_TIMEOUT_ENV) else {
+        return Ok(Duration::from_secs(DEFAULT_ANALYZE_TIMEOUT_SECS));
+    };
+    match value.to_str().and_then(|text| text.parse::<u64>().ok()) {
+        Some(seconds @ 1..=MAX_ANALYZE_TIMEOUT_SECS) => Ok(Duration::from_secs(seconds)),
+        _ => Err(format!(
+            "{ANALYZE_TIMEOUT_ENV} must be a whole number of seconds from 1 to {MAX_ANALYZE_TIMEOUT_SECS}"
+        )
+        .into()),
+    }
+}
+
+/// Resolves the compiler once, so the program checked is the program executed.
+/// A bare name only searches absolute PATH entries: an empty or `.` entry must
+/// not let a checked-out repository supply the compiler.
+fn resolve_compiler(requested: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if requested.as_os_str().is_empty() {
+        return Err("ORESLANG_BIN is empty".into());
+    }
+    if requested.is_absolute() || requested.components().count() > 1 {
+        return if is_executable_file(requested) {
+            Ok(requested.to_path_buf())
+        } else {
+            Err(format!("compiler is not an executable file: {}", requested.display()).into())
+        };
+    }
+    env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(requested))
+        .find(|candidate| is_executable_file(candidate))
+        .ok_or_else(|| {
+            format!(
+                "compiler not found on PATH: {}; set ORESLANG_BIN",
+                requested.display()
+            )
+            .into()
+        })
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path)
+        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Keeps a source named like `-x.ores` from being parsed as a compiler option.
+fn compiler_path_argument(path: &Path) -> PathBuf {
+    if path.as_os_str().as_encoded_bytes().first() == Some(&b'-') {
+        Path::new(".").join(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Returns `None` after terminating an analyzer that exceeds its timeout.
+/// Unix children are launched in a distinct process group, and the whole group
+/// is signaled on timeout. This is not a sandbox: a hostile subprocess can
+/// intentionally escape the group (for example, by creating a new session).
+/// On non-Unix targets, only the direct process can currently be terminated.
+fn wait_with_timeout(
+    child: &mut Child,
+    timeout: Duration,
+) -> std::io::Result<Option<ExitStatus>> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            // Kill background children still in our isolated Unix process
+            // group before reaping the leader. Child::kill alone misses them.
+            #[cfg(unix)]
+            {
+                unsafe extern "C" {
+                    fn kill(pid: std::ffi::c_int, sig: std::ffi::c_int) -> std::ffi::c_int;
+                }
+                if let Ok(pid) = i32::try_from(child.id()) {
+                    if pid > 1 {
+                        // SAFETY: kill is the POSIX C ABI taking (pid_t, int).
+                        // The negative PID addresses only our child's PGID,
+                        // created by process_group(0) before the initial spawn.
+                        let _ = unsafe { kill(-pid, 9) }; // SIGKILL
+                    }
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     for path in inputs {
@@ -454,7 +712,7 @@ fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, Box<dyn std::error:
     files.sort();
     files.dedup();
     if files.is_empty() {
-        return Err("no .ores files found".into());
+        return Err("no .atto or .ores files found".into());
     }
     Ok(files)
 }
@@ -498,7 +756,7 @@ fn collect_path(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), Box<dyn std::
         }
         if file_type.is_dir() {
             collect_path(&child, out)?;
-        } else if file_type.is_file() && child.extension().is_some_and(|ext| ext == "ores") {
+        } else if file_type.is_file() && child.extension().is_some_and(|ext| ext == "atto" || ext == "ores") {
             out.push(child);
         }
     }
@@ -521,7 +779,9 @@ mod write_safety_tests {
             std::process::id()
         ));
         fs::create_dir_all(&root).unwrap();
-        root
+        // macOS temp_dir traverses /var -> /private/var. Resolve only our
+        // fixture root so the write guard reaches the mutation under test.
+        fs::canonicalize(root).unwrap()
     }
 
     #[test]

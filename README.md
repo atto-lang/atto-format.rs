@@ -1,200 +1,262 @@
-# oreslang-format
+> **AI agent instructions (organization-wide):** Before working on code, issues, or pull requests, read and follow the [organization `AGENTS.md`](https://github.com/atto-lang/.github/blob/main/AGENTS.md), including its **merge-first stealth-development policy**. Honor any repository-local `AGENTS.md`, explicit holds, and GitHub-enforced rules.
 
-The canonical formatter for Oreslang source code.
+# atto-format
 
-There is deliberately **one format and no style configuration**. The same Rust
-library powers the CLI, so editor integrations, CI, and local development use
-identical behavior.
+Canonical code formatter and formatting rules for AttoLang source code.
 
-## Canonical style
+## Naming migration and language authority
 
-- two spaces per indentation level, never tabs for indentation;
-- static `select`, `nb select`, and `try select` arms are indented one level;
-- every `when` and `default` arm has a braced body; legacy `case` select arms are accepted and canonicalized to `when`;
-- brace-delimited `switch` and `match ... over` blocks coexist with legacy `end` delimiters; redundant `,`/`;` immediately after switch/match arm bodies are removed, while grouped case alternatives keep their commas;
-- braced `switch` `_` fallback and `match ... over` `on _` / `on default` fallback spellings are formatted as `default`, while tuple-pattern `_` discards are preserved;
-- LF line endings, no trailing whitespace, one final newline;
-- at most one ordinary blank line;
-- **two blank lines between sibling executable function/routine/method declarations**;
-- in class/actor bodies, legacy `fnc name(...)` formats as `name(...)`;
-  explicit `method name(...)` remains explicit, and `static fnc` is preserved;
-  instance methods require an explicit lambda to be used as callbacks;
-- executable declarations and method implementations use the slim arrow `->`;
-- interface/trait callable signatures use the type-level fat arrow `=>`;
-- conditionals canonically use `if ... then` / `elif ... then` / `else` / `fi`, and compact keyword-delimited conditionals are expanded so bodies and `fi` never share a line;
-- complete single-line `return` statements receive an explicit trailing semicolon, including bare `return;`; the formatter fails closed rather than inserting a semicolon when a return may continue as a multiline `match`, `select`, cast/member chain, or other continuation;
-- declaration modifiers are accepted in compatibility order but rewritten to one canonical order:
-  - classes: `define [pub|private] [abstract] class Name ... as`;
-  - interfaces/contracts: `define [pub|private] interface|contract Name ...`;
-  - actor declarations/callables: visibility/effects first, then `shared|untrusted` when present, then `actor|isoactor`, then `fnc|routine` for actor callables;
-  - package/module callables: `[pub|private] [quantum] [static] [async] [generator] [nlex] [pure] [trap] [structural] fnc|routine name ...`; `quantum` is currently meaningful only for `fnc`/`static fnc`, and unsupported quantum combinations are left untouched for compiler diagnostics;
-  - duplicate/conflicting or comment-separated modifier prefixes are left untouched so the compiler can diagnose them;
-  - class headers keep `as` after the complete inheritance/conformance clause.
+This repository is maintained at [atto-lang/atto-format](https://github.com/atto-lang/atto-format); use `https://github.com/atto-lang/atto-format.git` for Git remotes and canonical `.atto` source examples. The normative language contract is [atto-spec](https://github.com/atto-lang/atto-spec), with executable guest evidence tracked by [atto-platform-conformance](https://github.com/atto-lang/atto-platform-conformance). Follow current ownership, borrowing, effects, actor, and syntax rules there; do not infer implemented features from a README or unexecuted CI.
 
-For example:
+## Purpose
 
-```ores
-pub define class User extends Entity implements Named, Serializable as
-  pub val String name;
-end
+Specify deterministic formatting and round-trip parsing behavior.
 
-fnc pub async refresh() {
-}
-```
+## Repository responsibilities
 
-formats as:
+- Keep interfaces, schemas, and behavior documented in a backend-neutral form where applicable.
+- Use test fixtures and reproducible evidence to distinguish proposed behavior from implemented behavior.
+- Record breaking changes, migration notes, and dependencies on other AttoLang components.
 
-```ores
-define pub class User extends Entity implements Named, Serializable as
-  pub val String name;
-end
+## Return-type formatting rule
 
-pub async fnc refresh() {
-}
-```
+Named AttoLang callables must explicitly declare a return type, including `-> void`. Explicit `-> infer` is accepted but a concrete type is preferred. The lexical formatter preserves these annotations, does not synthesize a result for omitted annotations, and refuses to normalize malformed unannotated method headers. A verified formatter rewrite still requires the real compiler to accept both programs and emit byte-identical guest artifacts. See [atto-spec](https://github.com/atto-lang/atto-spec/blob/main/language/explicit-callable-return-types-v1.md).
 
-The nesting engine understands `module`, `class`, `interface`, `contract`, `trait`,
-`struct`, actor/braced bodies, `end`, `if`/`fi`, and `do`/`done`. In particular,
-`implements Foo, Bar` never creates formatter nesting; the class body begins
-only after the class header and is closed by its matching `end`.
+## Scoped resource layout
 
-Conditional compatibility spellings are migrated automatically: optional semicolons before keyword `then` are removed, and deprecated
-`if ... do` becomes `if ... then`, `elseif` becomes `elif`, and a
-single-`fi` `else if` branch becomes `elif`. Loop `do ... done` syntax is
-unchanged; the deprecation applies only to using `do` as an if/branch
-introducer.
+The formatter uses two spaces per ordinary indentation level, never tabs.
+A braced resource scope (`using expression as resource { ... }`, including
+`using await`) adds exactly one space to its body. Nested resource scopes
+add one space each; their closing braces align with their respective headers.
+Other blocks and multiline expression continuations retain their normal
+two-space indentation. This changes
+layout only; resource bindings, braces, evaluation order and cleanup
+semantics are not rewritten.
 
-Static select arms use the same nesting rules as other blocks:
-
-```ores
-nb select {
-  when readch inbox: val value {
-    nb writech replies, value * 10;
-  }
-  default: {
+```atto
+fnc run() -> void {
+  using open_resource() as first {
+   using open_resource() as second {
+    if ready then
+      consume(first, second);
+    fi
+   }
   }
 }
 ```
 
-The formatter accepts both `when` and legacy `case` for static select arms,
-canonicalizes `case` to `when`, and adds braces to legacy unbraced select
-arms, including read arms without a binding and write/default arms. Arm
-boundaries are recognized only outside nested `()`, `[]`, and `{}`;
-mismatched delimiters fail closed instead of being reformatted heuristically.
-Comments and literals retain their contents. Dynamic `select from cases`
-expressions retain their syntax.
+## Unsafe-block layout (target only)
 
-Streaming channel writes use ordinary `for ... of ...` loops or
-`for await ... of ...` over an async iterator. Both braced loops and `do`/`done`
-loops use two-space nesting:
+[Unsafe block layout v1](docs/unsafe-blocks-v1.md) preserves lexical `unsafe { }` scope, nested braces, explicit unsafe callable headers, and safe near-miss literals. This is not an implemented formatter rewrite or compiler/guest parity claim.
 
-```ores
-for const value of values do
-  writech output, value;
-done
-for await const value of events() {
-  await nb writech output, value;
-}
-```
+## Validation
 
-Expression-bodied lambdas follow the compiler's lexical split: an immediate
-`{` after `->` is the block form; otherwise the body is an expression. For a
-multiline expression body, the formatter adds one continuation indent and
-fails closed if the containing statement never reaches its required explicit
-semicolon. Block lambdas keep explicit `return` statements.
+Validation should rely on checked-in tests and exact-commit CI results. When reporting parity, distinguish **passed**, **failed**, **unsupported**, and **not executed**. Avoid inferring guest-runtime support from host-only tests.
 
-Generator declaration aliases accepted by the compiler are normalized:
-`fnc gen* values()` and `fnc generator* values()` become
-`generator fnc values()`. Delegating `yield* source;` is preserved, and only
-the scheduler compatibility spelling `rt yield` is rewritten to
-`rt cooperate`.
+## Status and development
 
-The formatter is intentionally conservative about grammar that is still
-changing. It reorders only recognized declaration-modifier prefixes; imports,
-traits, interfaces, class conformance lists, and unknown modifier spellings are
-left untouched.
+This README records the intended role of this repository; it is not a claim of feature completeness. Consult the source tree and workflow files for actual implementation and verified build commands. Contributions should preserve compatibility with the canonical language contract.
 
-For semantic safety, multiline string/template literals currently fail closed
-instead of being rewritten. This prevents indentation, trailing-whitespace, or
-line-ending normalization from changing literal runtime bytes while parser-backed
-literal preservation is still being completed.
+## Ecosystem
 
-## CLI
+- [AttoLang](https://github.com/atto-lang)
+- [Language specification](https://github.com/atto-lang/atto-spec)
+- [Cross-platform conformance](https://github.com/atto-lang/atto-platform-conformance)
+
+## Repository ownership and contribution routing
+
+**Belongs here:** Deterministic AttoLang formatting rules, parser-compatible token/layout preservation, formatting golden fixtures and idempotence tests.
+
+**Belongs elsewhere:** Parser/typechecker semantics belong in atto-source.* and atto-spec; VS Code/Sublime editor packaging belongs in atto-vscode/atto-sublime.
+
+**Security and portability boundary:** Formatter may normalize whitespace but must not change tokens, ownership qualifiers, operators or program meaning. Require parse-roundtrip, negative and idempotence tests.
+
+AttoLang is the canonical project name; new source, examples and documentation use `.atto` and the `atto-lang` repository organization. This README defines scope, not feature readiness.
+
+**Acceptance:** name the exact source SHA/tree, runtime/toolchain, positive and negative checks and execution receipt before claiming support. Host-only tests and empty CI steps do not prove guest execution.
+
+## Out-of-line constructor header whitespace (target v1)
+
+The supported constructor *header* spellings `constructor (Counter)(int initial)`,
+`constructor (Counter) (int initial)`, and `constructor(Counter) (int initial)`
+are lexically identical. The bounded `normalize_callable_headers` pass now
+canonicalizes **complete** `: self { ... }` out-of-line declarations to
+`constructor (Counter)(int initial): self { ... }`. It preserves comments,
+quoted text, inline `constructor(args)` class bodies, and malformed/incomplete
+headers. Idempotence and lexical regression tests cover all three forms.
+
+This is a source-only formatter change. The verified wrapper
+`normalize_verified_callable_headers` continues to require the *real*
+compiler to produce valid, **byte-identical** guest Wasm before admitting a
+rewrite. No claim of class/struct constructor backend parity or state runtime
+readiness follows from the lexical tests. Normative contract:
+[atto-spec PR #98](https://github.com/atto-lang/atto-spec/pull/98).
+Companion Rust frontend change: [atto-source.rs PR #354](https://github.com/atto-lang/atto-source.rs/pull/354).
+
+## Ownership operation normalization (staged v1)
+
+The limited src/ownership-operations.mjs pass preserves distinct ownership
+spellings such as copy!! versus copy! !value, borrow! mut, freeze!, weak!,
+pin! and drop!. It canonicalizes a recognized lifetime! binder to lt!
+without touching quoted text, templates, comments or ambiguous member
+syntax. It is **not** a full AttoLang parser/formatter.
+
+The verified wrapper accepts a caller-provided *real guest compiler* and
+refuses a rewrite unless both input variants generate identical WebAssembly.
+Source-only tests of a stub compiler callback are contract tests, not real
+guest-language evidence.
+
+Run locally:
+    node --test tests/ownership-operations.test.mjs
+
+Audit follow-up atto-format#14 fixes a previously quadratic formatter
+path on 60,000 repeated lifetime binders and adds six stress tests. Both
+the lexical context scan and output edit assembly now use bounded linear
+work; the 1 MiB source admission cap is unchanged.
+
+Locally verified implementation Git blob:
+bb98ca440b418521b38fcb835020d51c105fcf63
+
+Locally verified new stress-test blob:
+5bde556210c2ec790f038cd55881aada1d229a89
+
+The Node 22 ownership suite passed **16 tests, 0 failed** locally using
+the exact implementation and stress-test blobs; the existing baseline test
+fixtures also exercised source/guest binary equivalence. A CI failure before
+test execution is **not** a passed runner receipt. This does not establish JVM/LLVM/.NET
+guest compiler parity or automatic formatting of unsupported grammar.
+Related source and language PRs: atto-source.rs#344, atto-spec#92,
+atto-borrow-checker.rs#43 and atto-platform-conformance#76.
+
+## Checked owned Dyn interface-erasure formatting (target v1)
+
+Preserve the author-selected `Dyn<I>(take! owner)`, `(take! owner) as Dyn<I>`, `take! owner as Dyn<I>`, and `val Dyn<I> x = take! owner` spellings. Formatting MUST NOT synthesize or remove `take!`, forge a borrowed-to-owned conversion, or silently change cast precedence. The new `tests/checked_owned_dyn_as_roundtrip.rs` checks lexical preservation, comments/strings and idempotence. This is formatting source-test coverage, not executed compiler/guest runtime proof. Normative contract: [atto-spec checked owned Dyn erasure v1](https://github.com/atto-lang/atto-spec/blob/feat/checked-owned-dyn-as-v1/language/checked-owned-dyn-erasure-v1.md). Rust compiler draft: [#509](https://github.com/atto-lang/atto-source.rs/pull/509).
+
+## Legacy provenance and transfer verification
+
+The historical predecessor was `ores-truffle-oreslang/oreslang-format` (Oreslang / ores-lang; provenance only). Current AttoLang formatting belongs to [atto-format](https://github.com/atto-lang/atto-format); use `atto` and `attoc` for developer and compiler entry points where implemented, and `.atto` for new source. This repository is maintained in `atto-lang`; matching names or imported history do not establish preserved numeric repository identity or code parity. Preserve working legacy `.ores` inputs and historical package/CLI aliases until compiler-backed replacements and consumers are verified. New source follows canonical `.atto` contracts.
+
+Source formatting and tests for supported syntax belong here; type-checker implementation and hidden language changes do not. [atto-lang](https://github.com/atto-lang) maintains language, portable libraries and tooling; [atto-co](https://github.com/atto-co) separately governs commercial deployment, tenant infrastructure, identity, marketplace and billing. Any further original-ID transfer or commercial carve-out requires separate owner authorization and independent security review. This document authorizes no transfer or private-source mirror.
+
+Before an authorized transfer, coordinate in [historical Oreslang migration issue #26](https://github.com/ores-truffle-oreslang/.github/issues/26) and review the authorized runbook. Record source/target administrators, numeric ID, exact SHA/tree, history, visibility, access, rulesets, open PRs/issues, releases, packages, consumers, CI/billing/runners, secrets, deploy keys, apps, webhooks, Pages and rollback ownership. Verify unchanged ID/history/tree and restored controls afterward; execute exact-head tests before changing consumers. Zero-step jobs are NOT_EXECUTED; host-only and source-free checks do not certify compiled guest execution or production capabilities.
+
+## CLI crate layout
+
+The shared formatter library remains at `src/lib.rs`. The single CLI implementation lives at `cli/src/main.rs`; the standalone `cli/Cargo.toml` exposes `atto-format`, `oresfmt`, and `oreslang-format`. Root Cargo targets retain the two historical executable names and reference the same implementation. Build the standalone CLI with `cargo build --manifest-path cli/Cargo.toml --locked`. Packaging metadata does not certify a release; MCP, agent, proto and formal directories are reserved. The existing browser Wasm implementation remains unchanged.
+
+## CLI contract
+
+Intended public command: `atto format`, with the Rust formatter maintained in this repository. The pinned v1 command inventory omits `format`; this is a documentation gap, not evidence of launcher registration. Preserve existing formatting modes and argument semantics; do not claim compiler-equivalent formatting without the real round-trip evidence documented above. Record the direct executable name and all actual options in component help; qualification must compare direct and launcher-mediated operations once routing exists.
+
+### Specification and qualification
+
+Candidate v1 sources: [commands](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/commands-v1.md), [dispatch](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/dispatch-v1.md), [manifest/distribution](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/cli-manifest-v1.md), [Rust repository layout](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/repository-layout-v1.md), [conformance](https://github.com/atto-lang/atto-cli-spec.md/blob/35de2dfed406db2ad4b74a78ce99ae7b6ff81362/spec/conformance-v1.md). These are contract requirements, not release evidence. The component owns its parser; generic dispatch preserves native arguments and structured stdout. Managed installation requires a reviewed exact-version catalog, verified artifacts and qualified direct/launcher operation tests; layout/help alone is not qualification. Record unsupported and not-executed cases explicitly.
+
+### Detailed arguments and options
+
+The merged [repository-local command reference](docs/CLI_REFERENCE.md) (PR #125) records source-observed arguments, options, and remaining qualification gaps. Keep it synchronized with the [central recovered command reference](https://github.com/atto-lang/atto-cli-spec.md/pull/6). Neither documentation nor layout alone establishes release or launcher qualification; do not independently redefine flag semantics.
+
+
+<!-- atto-cli-bootstrap:begin -->
+
+## AttoLang CLI component
+
+Canonical AttoLang source formatter.
+
+### Responsibilities
+
+Syntax normalization and semantics-preserving formatting.
+
+### Command-line interface
+
+Target launcher interface:
 
 ```bash
-cargo install --path .
-
-# default: preview only, never modify files
-oresfmt src examples
-# would format src/foo.ores
-
-# explicit in-place rewrite
-oresfmt --write src examples
-
-# CI / pre-commit mode; exits 1 if anything would change
-oresfmt --check .
-
-# stdin -> stdout
-oresfmt - < input.ores
-
-# one file -> stdout
-oresfmt --stdout example.ores
-
-# stop option parsing for paths beginning with '-'
-oresfmt --check -- -generated.ores
+atto format --help
 ```
 
-The installed binary is `oresfmt`; `oreslang-format` is also provided as an
-alias. Directories are walked recursively and only `.ores` files are selected.
-Filesystem arguments are parsed as native OS strings rather than forced through
-UTF-8, and `--` terminates option parsing for dash-prefixed filenames.
+Command availability depends on implementation,
+launcher registration and release qualification.
 
-### Safe writes
+### Architecture requirements
 
-Filesystem inputs are **dry-run by default**. `--write` is the only normal mode
-that modifies files, and it performs a full preflight before touching any file.
-This prevents a later unsafe path from leaving a project half-formatted.
+- All user-facing executables must be written in Rust.
+- Use flags-2-env for command-line argument parsing.
+- Maintain a versioned .cli-flags.toml.
+- Use atto-cli-core.rs for shared CLI infrastructure.
+- Support independent installation and versioning.
+- Support delegation from the canonical atto launcher.
+- Preserve argument ordering, boundaries and exit codes.
+- Do not require Python for CLI execution.
+- Preserve explicit error handling.
+- Reject unsupported operations instead of silently succeeding.
 
-For every file that would change, `--write` fails closed when the file is:
+### Installation and distribution
 
-- tracked by Git but has staged or unstaged changes;
-- untracked or ignored;
-- outside a Git worktree.
+Qualified components should support:
 
-The overrides are intentionally explicit:
+- Atto managed component catalogs.
+- Versioned HTTPS release archives.
+- Homebrew, where an approved package exists.
+- Local Rust source builds.
 
-```bash
-oresfmt --write --ok-to-mod-dirty-files src
-oresfmt --write --ok-to-mod-untracked-files generated
-oresfmt --write --ok-to-mod-outside-git /tmp/example.ores
-```
+Installation instructions must distinguish available
+release channels from planned distribution methods.
 
-These flags only relax write-safety checks. They do not change formatting style.
+### Testing and conformance
 
-Additional write hardening:
+Maintain appropriate:
 
-- explicit symlink inputs are refused, symlinked parent-directory components are
-  refused, and symlinks found during recursive walks are skipped rather than followed;
-- after the full Git preflight, every file is re-read before the first write, and
-  each target is revalidated again immediately before its own write; changed
-  contents, leaf symlink substitutions, and symlinked-parent substitutions fail closed;
-- write-safety override flags are rejected unless `--write` is active.
+- Rust unit tests.
+- Integration tests.
+- CLI argument parsing tests.
+- Positive and negative acceptance tests.
+- Property-based tests.
+- Direct executable conformance tests.
+- Launcher-mediated conformance tests.
+- Cross-backend equivalence tests.
+- Formal models and verification where applicable.
 
-## Rust SDK
+Tests must distinguish:
 
-```rust
-use oreslang_format::{format_source, is_formatted};
+- PASSED
+- FAILED
+- UNSUPPORTED
+- NOT_EXECUTED
+- INCONCLUSIVE
 
-let formatted = format_source(source)?;
-let clean = is_formatted(&formatted)?;
-assert!(clean);
-```
+A source-only check, skipped test or zero-step CI
+workflow does not establish executable conformance.
 
-`format_source` is idempotent: formatting canonical output again produces the
-same bytes.
+### Repository metadata
 
-## Why no configuration?
+| Property | Desired value |
+| --- | --- |
+| Repository | atto-lang/atto-format.rs |
+| Language | Rust |
+| Category | formatter |
+| Homepage | https://atto-lang.github.io |
+| Topics | atto-lang, rust, cli, developer-tools, formatter |
 
-Oreslang should have one mechanically enforceable source style. This avoids
-project-specific formatter drift and gives compiler diagnostics, generated
-code, examples, editor integrations, and code review the same layout contract.
+### Related repositories
+
+- [AttoLang](https://github.com/atto-lang)
+- [atto-cli](https://github.com/atto-lang/atto-cli)
+- [atto-cli-core.rs](https://github.com/atto-lang/atto-cli-core.rs)
+- [atto-spec](https://github.com/atto-lang/atto-spec)
+- [atto-cli-spec.md](https://github.com/atto-lang/atto-cli-spec.md)
+- [atto-cli-conformance](https://github.com/atto-lang/atto-cli-conformance)
+- [atto-platform-conformance](https://github.com/atto-lang/atto-platform-conformance)
+- [atto-tooling-conformance](https://github.com/atto-lang/atto-tooling-conformance)
+- [atto-formal-verification](https://github.com/atto-lang/atto-formal-verification)
+- [flags-2-env](https://github.com/flags-2-env/flags-2-env)
+
+### Implementation status
+
+Consult the repository implementation, exact-commit
+test evidence and qualified release catalog.
+
+This documentation does not independently establish
+feature availability or backend parity.
+
+<!-- atto-cli-bootstrap:end -->

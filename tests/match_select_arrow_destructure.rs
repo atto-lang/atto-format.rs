@@ -62,3 +62,14 @@ when readch input: {foo: int} record -> { consume(record.foo); }
     assert!(formatted.contains("when readch input: {foo: int} record -> {"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
+
+#[test]
+fn named_record_arrow_does_not_consume_a_later_arm_or_split_operator() {
+    let bad = "select { when readch input: {foo: int} record - > {} }";
+    assert!(format_source(bad).is_err());
+    let source = "select { when readch input: { use(1); } when readch next: {foo: int} record -> { use(record.foo); } }";
+    let out = format_source(source).unwrap();
+    assert!(out.contains("when readch input: {"), "{out}");
+    assert!(out.contains("when readch next: {foo: int} record -> {"), "{out}");
+    assert_eq!(format_source(&out).unwrap(), out);
+}
