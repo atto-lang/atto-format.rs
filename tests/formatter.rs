@@ -144,7 +144,7 @@ return;
 }
 
 #[test]
-fn canonicalizes_current_generator_sugar_and_preserves_yield_delegation() {
+fn preserves_generator_headers_and_yield_delegation() {
     let src = r#"fnc gen* sync_values(): Iterator<int> {
 rt yield;
 yield* inner();
@@ -157,25 +157,58 @@ yield* sync_values();
 return;
 }
 
+generator routine legacy_values(): int {
+yield 7;
+return;
+}
+
+pub gen* canonical(): Iterator<int> {
+yield 8;
+return;
+}
+
 // gen* fnc fake() should stay a comment
+fnc generator(int value) -> int {
+return value;
+}
 fnc math(int gen, int value) -> int {
 return gen * value;
 }
 "#;
-    let expected = r#"generator fnc sync_values() -> Iterator<int> {
+    // Generator headers are preserved verbatim: Java rejects a top-level
+    // bare `gen*` while LLVM rejects `fnc gen*`/`generator fnc`, so no
+    // rewrite between spellings is accepted by both production compilers.
+    let expected = r#"fnc gen* sync_values(): Iterator<int> {
   rt cooperate;
   yield* inner();
   return;
 }
 
 
-async generator fnc async_values() -> AsyncIterator<int> {
+async fnc generator* async_values(): AsyncIterator<int> {
   rt cooperate();
   yield* sync_values();
   return;
 }
 
+
+generator routine legacy_values(): int {
+  yield 7;
+  return;
+}
+
+
+pub gen* canonical(): Iterator<int> {
+  yield 8;
+  return;
+}
+
 // gen* fnc fake() should stay a comment
+fnc generator(int value) -> int {
+  return value;
+}
+
+
 fnc math(int gen, int value) -> int {
   return gen * value;
 }
@@ -216,20 +249,84 @@ fi
 #[test]
 fn preserves_explicit_receivers_and_native_collection_members() {
     let src = r#"define class Cursor as
-pub next(self &mut Cursor)() -> int {
+pub next(mut self)() -> int {
 self.index = self.index + 1;
 return self.items.size;
 }
 end
 "#;
     let expected = r#"define class Cursor as
-  pub next(self &mut Cursor)() -> int {
+  pub next(mut self)() -> int {
     self.index = self.index + 1;
     return self.items.size;
   }
 end
 "#;
     assert_eq!(format_source(src).unwrap(), expected);
+}
+
+#[test]
+fn preserves_canonical_pointerless_borrow_syntax() {
+    let src = r#"fnc update(borrow mut Thing thing) -> void {
+val view = rt mut borrow thing;
+return;
+}
+"#;
+    let formatted = format_source(src).unwrap();
+    assert!(formatted.contains("borrow mut Thing thing"));
+    assert!(formatted.contains("borrow! mut thing"));
+}
+
+#[test]
+fn rejects_pointer_style_ownership_syntax() {
+    for source in [
+        "fnc read(&Thing thing) -> int { return thing.value; }\n",
+        "fnc read(borrow Thing thing) -> int { return &thing.value; }\n",
+        "fnc read(borrow Thing thing) -> int { return *thing.value; }\n",
+        "fnc read(Pointer<int> thing) -> int { return 1; }\n",
+        "fnc read(RawPointer<int> thing) -> int { return 1; }\n",
+        "fnc read(Thing thing) -> int { return rt ref thing; }\n",
+        "fnc read(Thing thing) -> int { return rt deref thing; }\n",
+        "fnc read(Thing thing) -> int { return rt unref thing; }\n",
+        "fnc read(Thing thing) -> int { return rt raw thing; }\n",
+        "define class Cursor as pub next(self &mut Cursor)() -> int { return 1; } end\n",
+    ] {
+        assert!(format_source(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn binary_ampersand_and_multiplication_remain_formatable() {
+    let source = "fnc calc(int a, int b): int { return (a & b) * 2; }\n";
+    assert!(format_source(source).is_ok());
+}
+
+#[test]
+fn pointer_guard_uses_token_boundaries() {
+    for source in [
+        "fnc rtrefactor(int value): int { return value; }\n",
+        "define class SomePointer as\nend\n",
+        "define class RawPointerAlias as\nend\n",
+        "fnc calc(int mutator, int x): int { return x & mutator; }\n",
+    ] {
+        assert!(format_source(source).is_ok(), "{source}");
+    }
+}
+
+#[test]
+fn pointer_guard_rejects_more_expression_and_type_starts() {
+    for source in [
+        "fnc bad(): &Thing { return value; }\n",
+        "fnc f() -> & mut Thing :: return value; end\n",
+        "fnc i() -> &mut Thing :: return value; end\n",
+        "fnc bad(): int { return [&value][0]; }\n",
+        "fnc bad(): int { return [*value][0]; }\n",
+        "fnc bad(): int { return condition ? 1 : &value; }\n",
+        "fnc bad(): int { return condition ? 1 : *value; }\n",
+        "define class Cursor as pub next(self & mut Cursor)() -> int { return 1; } end\n",
+    ] {
+        assert!(format_source(source).is_err(), "{source}");
+    }
 }
 
 #[test]
@@ -270,14 +367,14 @@ end
 #[test]
 fn tuple_and_fixed_sequence_metadata_remain_stable() {
     let src = r#"fnc build() => void {
-val pair: Tuple<align=64, size=2>[int, string] = (1, "one");
+val pair: Tuple<align=64, size=2>[int, string] = tuple(1, "one");
 val fixed: FixedArray<size=4, align=32>[4 of int] = [1, 2, 3, 4];
 return;
 }
 "#;
 
     let expected = r#"fnc build() -> void {
-  val pair: Tuple<align=64, size=2>[int, string] = (1, "one");
+  val pair: Tuple<align=64, size=2>[int, string] = tuple(1, "one");
   val fixed: FixedArray<size=4, align=32>[4 of int] = [1, 2, 3, 4];
   return;
 }
@@ -314,12 +411,18 @@ return;
 }
 
 #[test]
-fn import_selector_spellings_remain_stable() {
-    let src = r#"import * as util from "../util";
+fn unused_import_selector_spellings_are_commented_not_deleted() {
+    let src = r#"// oresfmt: pure-import
+import * as util from "../util";
+// oresfmt: pure-import
 import module Math from "../math";
+// oresfmt: pure-import
 import actor Worker from "../worker";
+// oresfmt: pure-import
 import class Box from "../box";
+// oresfmt: pure-import
 import types X, Y, Z from "../types";
+// oresfmt: pure-import
 import types (A, B, C) from "../more-types";
 
 define module App as
@@ -329,12 +432,18 @@ return;
 end
 "#;
 
-    let expected = r#"import * as util from "../util";
-import module Math from "../math";
-import actor Worker from "../worker";
-import class Box from "../box";
-import types X, Y, Z from "../types";
-import types (A, B, C) from "../more-types";
+    let expected = r#"// oresfmt: pure-import
+// import * as util from "../util";
+// oresfmt: pure-import
+// import module Math from "../math";
+// oresfmt: pure-import
+// import actor Worker from "../worker";
+// oresfmt: pure-import
+// import class Box from "../box";
+// oresfmt: pure-import
+// import types X, Y, Z from "../types";
+// oresfmt: pure-import
+// import types (A, B, C) from "../more-types";
 
 define module App as
   pub fnc main() -> void {
@@ -373,11 +482,11 @@ end
   }
 
   define interface LocalShape
-    fnc project(String value) => String;
+    project(String value) => String;
   end
 
   define trait Retryable
-    fnc retry() => bool;
+    retry() => bool;
   end
 end
 "#;
@@ -421,8 +530,8 @@ fi
 }
 "#;
     let expected = r#"shared actor Cleaner {
-  pub compact() -> void {
-    if ready then
+  pub compact(): void {
+    if ready; do
       actor.gc();
     else
       return;
@@ -470,7 +579,7 @@ return;
 "#;
     let expected = r#"fnc outer() -> void {
   define interface Local
-    fnc run() => int;
+    run() => int;
   end
   return;
 }
@@ -485,7 +594,7 @@ fnc area() -> f64;
 }
 "#;
     let expected = r#"pub interface Shape {
-  fnc area() => f64;
+  area() => f64;
 }
 "#;
     assert_eq!(format_source(src).unwrap(), expected);
@@ -533,7 +642,7 @@ end
 }
 
 define interface Factory
-  fnc make_callback() => (() => int);
+  make_callback() => (() => int);
 end
 "#;
     assert_eq!(format_source(src).unwrap(), expected);
@@ -575,7 +684,7 @@ fi
 }
 "#;
     let formatted = format_source(valid).unwrap();
-    assert!(formatted.contains("  if ready then"));
+    assert!(formatted.contains("  if ready; do"));
     assert!(formatted.contains("    while busy; do"));
     assert!(formatted.contains("  fi"));
 
@@ -601,7 +710,7 @@ fn rejects_unterminated_keyword_blocks() {
 }
 
 #[test]
-fn canonicalizes_route_guard_do_to_then() {
+fn preserves_route_guard_do() {
     let src = r#"fnc validate(int handler_id, Pattern pattern) => Result {
 if handler_id < 0; do
 return Err("handler_id must be non-negative");
@@ -616,13 +725,13 @@ fi
 "#;
 
     let expected = r#"fnc validate(int handler_id, Pattern pattern) -> Result {
-  if handler_id < 0 then
+  if handler_id < 0; do
     return Err("handler_id must be non-negative");
   fi
-  if !pattern.is_valid() then
+  if !pattern.is_valid(); do
     return Err("invalid route pattern");
   fi
-  if pattern.size() > self.max_segments_value then
+  if pattern.size() > self.max_segments_value; do
     return Err("route pattern exceeds max_segments");
   fi
 }
@@ -703,9 +812,9 @@ fi
 }
 "#;
     let expected = r#"fnc choose(int value) -> int {
-  if value < 0 then
+  if value < 0 do
     return -1;
-  elif value == 0 then
+  elif value == 0; do
     return 0;
   elif value == 1 then
     return 1;
@@ -730,7 +839,7 @@ fi
 "#;
     let expected = r#"fnc text() -> String {
   // elseif fake; do
-  if ready then
+  if ready; do
     return "else if nope do";
   else
     return "then";
@@ -923,7 +1032,7 @@ fn select_header_separator_ignores_ternary_colons_and_optional_casts() {
 }
 
 #[test]
-fn canonicalizes_route_guard_conditionals_to_then_and_elif() {
+fn preserves_route_guard_delimiters_and_canonicalizes_elif() {
     let src = r#"fnc validate(int handler_id, Pattern pattern) -> Result {
 if handler_id < 0; do
 return Err("handler_id must be non-negative");
@@ -938,9 +1047,9 @@ fi
 "#;
 
     let expected = r#"fnc validate(int handler_id, Pattern pattern) -> Result {
-  if handler_id < 0 then
+  if handler_id < 0; do
     return Err("handler_id must be non-negative");
-  elif !pattern.is_valid() then
+  elif !pattern.is_valid(); do
     return Err("invalid route pattern");
   elif pattern.size() > self.max_segments_value then
     return Err("route pattern exceeds max_segments");
@@ -1152,7 +1261,7 @@ return value.id;
 }
 
 #[test]
-fn legacy_instance_fnc_is_canonicalized_but_explicit_method_and_static_fnc_remain() {
+fn legacy_instance_fnc_and_mtd_use_canonical_instance_spelling() {
     let input = r#"define actor ConnectionActor as
 final rooms: Map<RoomId, ActorGroup>
 
@@ -1165,7 +1274,7 @@ group.join(permit)
 fnc leave_room(group: ActorGroup) {
 group.leave()
 }
-suspend method explicit_join(group: ActorGroup) {
+suspend mtd explicit_join(group: ActorGroup) {
 group.join()
 }
 static fnc static_send(group: ActorGroup) {
@@ -1174,7 +1283,7 @@ group.leave()
 end
 define class Client as
 fnc legacy(): int { return 1; }
-method explicit(): int { return 2; }
+mtd explicit(): int { return 2; }
 static fnc helper(): int { return 3; }
 end
 fnc standalone(): int { return 4; }
@@ -1182,10 +1291,10 @@ fnc standalone(): int { return 4; }
     let out = format_source(input).unwrap();
     assert!(out.contains("suspend join_room("), "{out}");
     assert!(out.contains("  leave_room(ActorGroup group) {"), "{out}");
-    assert!(out.contains("suspend method explicit_join("), "{out}");
+    assert!(out.contains("suspend mtd explicit_join("), "{out}");
     assert!(out.contains("static fnc static_send("), "{out}");
     assert!(out.contains("  legacy() -> int {"), "{out}");
-    assert!(out.contains("  method explicit() -> int {"), "{out}");
+    assert!(out.contains("  mtd explicit() -> int {"), "{out}");
     assert!(out.contains("  static fnc helper() -> int {"), "{out}");
     assert!(out.contains("fnc standalone() -> int {"), "{out}");
     assert!(!out.contains("fnc join_room"), "{out}");
@@ -1205,7 +1314,7 @@ static fnc direct(): int { return 42; }
 end
 "#;
     let out = format_source(src).unwrap();
-    assert!(out.contains("call() -> String {"));
+    assert!(out.contains("call(): String {"));
     assert!(out.contains("// fnc marker() is a comment"));
     assert!(out.contains("\"fnc name()\""));
     assert!(out.contains("static fnc direct()"));
@@ -1220,7 +1329,7 @@ fnc suspend pub deferred(): int { return 2; }
 pub fnc async compute(): int { return 3; }
 fnc static pub reusable(): int { return 4; }
 fnc method_name(): int { return 5; }
-method method(): int { return 6; }
+mtd method(): int { return 6; }
 end
 "#;
     let once = format_source(src).unwrap();
@@ -1232,7 +1341,7 @@ end
         "{once}"
     );
     assert!(once.contains("  method_name() -> int {"), "{once}");
-    assert!(once.contains("  method method() -> int {"), "{once}");
+    assert!(once.contains("  mtd method() -> int {"), "{once}");
     assert_eq!(once, format_source(&once).unwrap());
 }
 
@@ -1258,14 +1367,14 @@ end
 fn bare_keyword_actor_end_body_is_an_instance_method_scope() {
     let src = r#"shared actor Worker as
 fnc handle(): int { return 1; }
-method explicit(): int { return 2; }
+mtd explicit(): int { return 2; }
 static fnc helper(): int { return 3; }
 end
 "#;
     let out = format_source(src).unwrap();
-    assert!(out.contains("  handle() -> int {"), "{out}");
-    assert!(out.contains("  method explicit() -> int {"), "{out}");
-    assert!(out.contains("  static fnc helper() -> int {"), "{out}");
+    assert!(out.contains("  handle(): int {"), "{out}");
+    assert!(out.contains("  mtd explicit(): int {"), "{out}");
+    assert!(out.contains("  static fnc helper(): int {"), "{out}");
     assert_eq!(out, format_source(&out).unwrap());
 }
 
@@ -1312,11 +1421,8 @@ static fnc utility(): int { return 9; }
 end
 "#;
     let result = format_source(source).unwrap();
-    assert!(result.contains("  handle() -> int {"), "{result}");
-    assert!(
-        result.contains("  static fnc utility() -> int {"),
-        "{result}"
-    );
+    assert!(result.contains("  handle(): int {"), "{result}");
+    assert!(result.contains("  static fnc utility(): int {"), "{result}");
     assert_eq!(format_source(&result).unwrap(), result);
 }
 #[test]
@@ -1362,7 +1468,7 @@ end
 "#;
     let canonical = format_source(braced).unwrap();
     assert!(
-        canonical.contains("on is MessagePatterns.Reset as m {"),
+        canonical.contains("is MessagePatterns.Reset as m {") && !canonical.contains("on is MessagePatterns.Reset as m {"),
         "{canonical}"
     );
     assert!(
@@ -1390,7 +1496,7 @@ end
 }
 
 #[test]
-fn switch_and_match_underscore_aliases_format_as_default() {
+fn switch_default_and_match_wildcard_remain_distinct() {
     let source = r#"fnc choose(string v): string {
   switch v {
     _ { return "star"; }
@@ -1411,8 +1517,7 @@ fnc other(int n): int {
 "#;
     let formatted = format_source(source).unwrap();
     assert!(formatted.contains("default {\n"), "{formatted}");
-    assert!(formatted.contains("default as m {\n"), "{formatted}");
-    assert!(!formatted.contains("on _ as m"), "{formatted}");
+    assert!(formatted.contains("on _ as m {\n"), "{formatted}");
     assert!(!formatted.contains("on default"), "{formatted}");
     assert!(
         formatted.contains("case \"foo\", \"car\", \"mar\" {"),
@@ -1448,8 +1553,7 @@ end
 "#;
     let once = format_source(source).unwrap();
     assert!(once.contains("default -> {"), "{once}");
-    assert!(once.contains("default as other -> {"), "{once}");
-    assert!(!once.contains("on _ as other"), "{once}");
+    assert!(once.contains("on _ as other -> {"), "{once}");
     assert!(!once.contains("\n  _ ->"), "{once}");
     assert_eq!(format_source(&once).unwrap(), once);
 }
@@ -1472,7 +1576,7 @@ end
 "#;
     let formatted = format_source(src).unwrap();
     assert!(formatted.contains("on _ -> { phantom(); }"), "{formatted}");
-    assert!(formatted.contains("default -> {"), "{formatted}");
+    assert!(formatted.contains("on _ -> {"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -1486,7 +1590,7 @@ on _ as remaining { return false; }
 }
 fnc procedural(int n): bool {
 do match<ret=bool> n over {
-default as remaining { return false; }
+on _ as remaining { return false; }
 on 7 { return true; }
 }
 }
@@ -1494,7 +1598,696 @@ on 7 { return true; }
     let once = format_source(source).unwrap();
     assert!(once.contains("match<ret=bool> n over {"), "{once}");
     assert!(once.contains("do match<ret=bool> n over {"), "{once}");
-    assert!(once.contains("default as remaining {"), "{once}");
-    assert!(!once.contains("on _ as remaining"), "{once}");
+    assert!(once.contains("on _ as remaining {"), "{once}");
     assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn generic_defaults_and_named_type_arguments_are_semantically_preserved() {
+    let source = r#"fnc choose<A, B=int, C=B, D=Array<C>, E=string>(A input): int {
+  return 7;
+}
+fnc use(): int {
+  val int first = choose<A=int, D=Array<string>>(7);
+  val int second = choose<E=bool, A=int>(7);
+  val int third = choose<int, _>(7);
+  return first + second + third;
+}
+"#;
+    let once = format_source(source).unwrap();
+    assert!(
+        once.contains("choose<A, B=int, C=B, D=Array<C>, E=string>"),
+        "{once}"
+    );
+    assert!(once.contains("choose<A=int, D=Array<string>>(7)"), "{once}");
+    assert!(once.contains("choose<E=bool, A=int>(7)"), "{once}");
+    assert!(once.contains("choose<int, _>(7)"), "{once}");
+    assert_eq!(format_source(&once).unwrap(), once);
+    assert!(is_formatted(&once).unwrap());
+}
+
+#[test]
+fn generic_inference_hole_and_comparison_like_tokens_do_not_mutate() {
+    let source = r#"fnc choose<T=int>(): int {
+  return 7;
+}
+fnc use(): int {
+  val int first = choose<T=_>();
+  val int second = choose<Array<_>>();
+  val int third = choose<Option<Array<_>>>();
+  return first + second + third;
+}
+"#;
+    let once = format_source(source).unwrap();
+    for preserved in [
+        "choose<T=_>()",
+        "choose<Array<_>>()",
+        "choose<Option<Array<_>>>()",
+    ] {
+        assert!(once.contains(preserved), "{preserved}: {once}");
+    }
+    assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn typed_lambda_and_explicit_tuple_record_forms_are_stable() {
+    let source = r#"type Mapper = (int) => int;
+fnc demo(): void {
+const mapper: Mapper = |int n| -> (n * 3) as int;
+const declared = |int n|: int -> n * 3;
+const pair = tuple(4, "four");
+const singleton = tuple(7) as tuple[int];
+const point = struct{x: int, y: int}{x: 3, y: 5};
+const just_x = point as {x: int};
+return;
+}
+"#;
+    let formatted = format_source(source).expect("valid typed lambda and aggregate syntax");
+    for fragment in [
+        "|int n| -> (n * 3) as int",
+        "|int n|: int -> n * 3",
+        "tuple(4, \"four\")",
+        "tuple(7) as tuple[int]",
+        "struct{x: int, y: int}{x: 3, y: 5}",
+        "point as {x: int}",
+    ] {
+        assert!(
+            formatted.contains(fragment),
+            "formatter lost the required syntax {fragment:?}: {formatted}"
+        );
+    }
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn transparent_type_aliases_preserve_generic_targets_and_canonicalize_visibility() {
+    let source = r#"pub define type alias Pair<K, V> as Entry<K, V>;
+define type alias Two<A, B> as Tuple[A, B];
+type Old = Entry<int, string>;
+type alias = int;
+define type alias = string;
+"#;
+    let formatted = format_source(source).expect("format aliases");
+    assert!(
+        formatted.contains("define pub type alias Pair<K, V> as Entry<K, V>;"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("define type alias Two<A, B> as Tuple[A, B];"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("type Old = Entry<int, string>;"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("type alias = int;"), "{formatted}");
+    assert!(
+        formatted.contains("define type alias = string;"),
+        "{formatted}"
+    );
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn comments_and_literals_cannot_reorder_type_alias_words() {
+    let source = r#"// pub define type alias Fake as Entry;
+const string example = "pub define type alias Fake as Entry";
+pub define /* comment */ type alias Real as Entry;
+"#;
+    let formatted = format_source(source).expect("format alias comments");
+    assert!(formatted.contains("// pub define type alias Fake as Entry;"));
+    assert!(formatted.contains("\"pub define type alias Fake as Entry\""));
+    assert!(formatted.contains("pub define /* comment */ type alias Real as Entry;"));
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn canonical_simple_module_headers_use_as() {
+    let legacy = "define module products\n  define pub type alias Pair<K,V> as Tuple[K,V];\nend\n";
+    let expected =
+        "define module products as\n  define pub type alias Pair<K,V> as Tuple[K,V];\nend\n";
+    assert_eq!(format_source(legacy).unwrap(), expected);
+    assert_eq!(format_source(expected).unwrap(), expected);
+}
+
+#[test]
+fn module_header_comments_and_nonheaders_are_not_rewritten() {
+    let source = "define module core // comment\nend\n";
+    let result = format_source(source).unwrap();
+    assert!(
+        result.starts_with("define module core as // comment\n"),
+        "{result}"
+    );
+    assert_eq!(format_source(&result).unwrap(), result);
+
+    let already = "define module core as\nend\n";
+    assert_eq!(format_source(already).unwrap(), already);
+
+    // Never manufacture an `as` in strings or unrelated expressions.
+    let quote = "const string example = \"define module core\";\n";
+    assert_eq!(format_source(quote).unwrap(), quote);
+}
+
+#[test]
+fn colon_initializers_are_canonical_only_for_direct_type_first_class_fields() {
+    let src = r#"define class Foo as
+final int foo = 5
+string bar = "100"
+Map<string, Array<int>> cache = factory()
+bar: string = "typed"
+fnc update(): void {
+  foo = 6;
+  const value = struct{bar: "literal = stays"};
+  return;
+}
+end
+"#;
+    let expected = r#"define class Foo as
+  final int foo: 5
+  string bar: "100"
+  Map<string, Array<int>> cache: factory()
+  bar: string = "typed"
+  update() -> void {
+    foo = 6;
+    const value = struct{bar: "literal = stays"};
+    return;
+  }
+end
+"#;
+    let actual = format_source(src).unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(format_source(&actual).unwrap(), actual);
+}
+
+#[test]
+fn colon_initializer_keeps_comments_strings_and_function_assignments_untouched() {
+    let src = r#"define class C as
+  int one = 3 // = inside a comment
+  string label = "a=b:c"
+  int two: 4
+  change(): void {
+    one = 9;
+    const v = {"key": "="};
+  }
+end
+"#;
+    let actual = format_source(src).unwrap();
+    assert!(actual.contains("int one: 3 // = inside a comment"));
+    assert!(actual.contains("string label: \"a=b:c\""));
+    assert!(actual.contains("int two: 4"));
+    assert!(actual.contains("one = 9;"));
+    assert!(actual.contains("\"key\": \"=\""));
+    assert_eq!(format_source(&actual).unwrap(), actual);
+}
+
+#[test]
+fn colon_normalization_preserves_legacy_binding_kind_fields_and_nested_code() {
+    let src = r#"define class Box as
+  pub let int balance = 100;
+  val string label = "fixed";
+  const int limit = 9;
+  let mut Array<int> items = new Array<int>();
+  final int identifier = 42
+  string name = "box"
+  change(): void {
+    let int n = 2;
+    balance = 3;
+  }
+end
+"#;
+    let got = format_source(src).unwrap();
+    // Explicit binding keywords are semantic and Java's parseField only
+    // accepts `=` after them, so these lines are left exactly as written.
+    for unchanged in [
+        "pub let int balance = 100;",
+        "val string label = \"fixed\";",
+        "const int limit = 9;",
+        "let mut Array<int> items = new Array<int>();",
+        "let int n = 2;",
+        "balance = 3;",
+    ] {
+        assert!(
+            got.contains(unchanged),
+            "rewrote an unrelated construct: {unchanged} in {got}"
+        );
+    }
+    assert!(got.contains("final int identifier: 42"));
+    assert!(got.contains("string name: \"box\""));
+    assert_eq!(got, format_source(&got).unwrap());
+}
+
+#[test]
+fn multiline_method_parameter_defaults_are_not_field_initializers() {
+    let src = r#"define class Foo as
+  int field = 42
+  compute(
+    int x = 5,
+    string label = "ok"
+  ): int {
+    return x;
+  }
+end
+"#;
+    let got = format_source(src).unwrap();
+    assert!(got.contains("int field: 42"), "{got}");
+    assert!(got.contains("int x = 5"), "{got}");
+    assert!(got.contains("string label = \"ok\""), "{got}");
+    assert!(!got.contains("int x: 5"), "{got}");
+    assert!(!got.contains("string label: \"ok\""), "{got}");
+    assert_eq!(got, format_source(&got).unwrap());
+}
+
+#[test]
+fn quotes_and_template_interpolations_remain_byte_for_byte_intact() {
+    let src = r#"pub fnc main(): void {
+const foo1 = "abc";
+const foo2 = "'abc'";
+const foo3 = '"abc"';
+const foo4 = `'"abc"'`;
+const bar = "Mars";
+const star = "bright";
+const greeting = `${bar} is ${star}`;
+const escaped = `escaped \${notInterpolated} and \``;
+return;
+}
+"#;
+    let once = format_source(src).unwrap();
+    for fragment in [
+        r#""abc""#,
+        r#""'abc'""#,
+        r#"'"abc"'"#,
+        r#"`'"abc"'`"#,
+        r#"`${bar} is ${star}`"#,
+        r#"`escaped \${notInterpolated} and \``"#,
+    ] {
+        assert!(
+            once.contains(fragment),
+            "changed string literal: {fragment}; got {once}"
+        );
+    }
+    assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn typed_const_fnc_template_body_keeps_lambda_and_interpolation_bytes() {
+    let source = r#"const fnc foo = |string bar, string star| -> {
+return `${bar} is ${star}`;
+};
+"#;
+    let once = format_source(source).unwrap();
+    assert!(
+        once.contains("const fnc foo = |string bar, string star| -> {"),
+        "{once}"
+    );
+    assert!(once.contains("return `${bar} is ${star}`;"), "{once}");
+    assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn template_expression_tokens_are_opaque_to_conditional_and_lambda_rewrites() {
+    let source = r#"pub fnc main(): void {
+const word = "hi";
+const complex = `start:${word} - ${"{" + "}"} ? -> : done`;
+return;
+}
+"#;
+    let once = format_source(source).unwrap();
+    assert!(
+        once.contains(r#"`start:${word} - ${"{" + "}"} ? -> : done`"#),
+        "{once}"
+    );
+    assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn both_typed_pipe_lambda_parameter_orders_format_to_one_canonical_spelling() {
+    let source = r#"const fnc first = |string bar, string star| -> {
+  return bar + star;
+};
+const fnc second = |bar: string, star: string| -> {
+  return bar + star;
+};
+const expr = |left: Option<string>, right: string| -> left;
+"#;
+    let formatted = format_source(source).expect("format both typed lambda styles");
+    assert!(
+        formatted.contains("const fnc first = |string bar, string star| -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("const fnc second = |string bar, string star| -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("const expr = |Option<string> left, string right| -> left;"),
+        "{formatted}"
+    );
+    assert!(is_formatted(&formatted).unwrap());
+}
+
+#[test]
+fn typed_pipe_lambda_formatting_keeps_literals_and_other_pipes_unchanged() {
+    let source = r#"const quote = "|bar: string| -> ignore";
+const flag = a | b;
+const fnc second = |bar: string| -> {
+  return bar;
+};
+"#;
+    let formatted = format_source(source).unwrap();
+    assert!(
+        formatted.contains(r#"const quote = "|bar: string| -> ignore";"#),
+        "{formatted}"
+    );
+    assert!(formatted.contains("const flag = a | b;"), "{formatted}");
+    assert!(
+        formatted.contains("const fnc second = |string bar| -> {"),
+        "{formatted}"
+    );
+    assert!(is_formatted(&formatted).unwrap());
+}
+
+#[test]
+fn pipe_lambda_parameter_union_must_not_be_mistaken_for_closing_delimiter() {
+    let source = r#"const fnc union = |candidate: string | int| -> {
+  return candidate;
+};
+const fnc ordinary = |string left, right: string| -> {
+  return left + right;
+};
+"#;
+    let formatted = format_source(source).expect("format typed union lambdas");
+    assert!(
+        formatted.contains("const fnc union = |string | int candidate| -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("const fnc ordinary = |string left, string right| -> {"),
+        "{formatted}"
+    );
+    assert_eq!(formatted, format_source(&formatted).unwrap());
+}
+
+#[test]
+fn pipe_lambda_no_rewrite_of_arrow_in_strings_or_unrelated_pipes() {
+    let src = r#"const text = "|hello: string| -> fake";
+const outcome = good | bad;
+const fnc actual = |name: string| -> name;
+"#;
+    let result = format_source(src).expect("format");
+    assert!(
+        result.contains(r#"const text = "|hello: string| -> fake";"#),
+        "{result}"
+    );
+    assert!(result.contains("const outcome = good | bad;"), "{result}");
+    assert!(
+        result.contains("const fnc actual = |string name| -> name;"),
+        "{result}"
+    );
+}
+
+#[test]
+fn return_suffix_identifiers_keep_binary_operators() {
+    for source in [
+        "fnc calc(int myreturn, int other): int { return myreturn * other; }\n",
+        "fnc calc(int myreturn, int other): int { return myreturn & other; }\n",
+    ] {
+        let formatted = format_source(source).expect("binary operand is an identifier");
+        assert_eq!(formatted, format_source(&formatted).unwrap());
+    }
+}
+
+#[test]
+fn class_methods_accept_bare_and_mtd_double_colon_terminators() {
+    let source = r#"define class X1 as
+foo(): void {}
+end
+define class X2 as
+foo() -> void ::
+end
+end
+define class X3 as
+mtd foo(): void {}
+end
+define class X4 as
+mtd foo() -> void ::
+end
+end
+"#;
+    let once = format_source(source).unwrap();
+    assert!(once.contains("foo() -> void {"), "{once}");
+    assert!(once.contains("foo() -> void ::"), "{once}");
+    assert!(once.contains("mtd foo() -> void {"), "{once}");
+    assert!(once.contains("mtd foo() -> void ::"), "{once}");
+    assert_eq!(once, format_source(&once).unwrap());
+}
+
+#[test]
+fn optional_mtd_insertion_is_idempotent_and_scope_aware() {
+    let source = r#"define class C as
+foo(): void {}
+mtd bar() -> void ::
+end
+static fnc helper(): void {}
+mtd(): void {}
+end
+define actor A as
+suspend work(): void {}
+end
+fnc standalone(): void {}
+"#;
+    let once = oreslang_format::format_source_with_mtd(source).unwrap();
+    assert!(once.contains("mtd foo() -> void {"), "{once}");
+    assert!(once.contains("mtd bar() -> void ::"), "{once}");
+    assert!(once.contains("static fnc helper() -> void {"), "{once}");
+    assert!(once.contains("mtd mtd() -> void {"), "{once}");
+    assert!(once.contains("suspend mtd work(): void {"), "{once}");
+    assert!(once.contains("fnc standalone() -> void {"), "{once}");
+    assert!(!once.contains("mtd mtd bar"), "{once}");
+    assert_eq!(
+        once,
+        oreslang_format::format_source_with_mtd(&once).unwrap()
+    );
+}
+
+#[test]
+fn mtd_migration_handles_defaults_and_ignores_literals_and_comments() {
+    let source = r#"define class Config as
+// foo(int n = 2): void {}
+pub calculate(int n = 2): int { return n; }
+method(): void {}
+mtd(): void {}
+fnc old(): void {}
+static fnc independent(): void {}
+end
+fnc top(): void {
+  // mtd local(): void {}
+  val text = "foo() -> void :: end";
+}
+"#;
+    let migrated = oreslang_format::format_source_with_mtd(source).unwrap();
+    assert!(migrated.contains("pub mtd calculate("), "{migrated}");
+    assert!(migrated.contains("mtd method() -> void {"), "{migrated}");
+    assert!(migrated.contains("mtd mtd() -> void {"), "{migrated}");
+    assert!(migrated.contains("mtd old() -> void {"), "{migrated}");
+    assert!(
+        migrated.contains("static fnc independent() -> void {"),
+        "{migrated}"
+    );
+    assert!(
+        migrated.contains("// foo(int n = 2): void {}"),
+        "{migrated}"
+    );
+    assert!(
+        migrated.contains("val text = \"foo() -> void :: end\";"),
+        "{migrated}"
+    );
+    assert!(!migrated.contains("mtd top()"), "{migrated}");
+    assert_eq!(
+        migrated,
+        oreslang_format::format_source_with_mtd(&migrated).unwrap()
+    );
+}
+
+#[test]
+fn end_delimited_method_end_does_not_close_its_class() {
+    let source = r#"define class Pair as
+mtd first() -> int ::
+if true then
+return 1;
+else
+return 2;
+fi
+end
+second(): int { return 3; }
+end
+"#;
+    let formatted = format_source(source).unwrap();
+    assert!(
+        formatted.contains("  mtd first() -> int ::\n"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("    if true then\n"), "{formatted}");
+    assert!(formatted.contains("      return 1;\n"), "{formatted}");
+    assert!(
+        formatted.contains("  end\n  second() -> int {"),
+        "{formatted}"
+    );
+    assert_eq!(formatted, format_source(&formatted).unwrap());
+}
+
+#[test]
+fn multiline_class_and_actor_methods_own_their_keyword_end() {
+    let source = r#"define class C as
+mtd sum(
+int first,
+int second
+) -> int ::
+return first + second;
+end
+next(): int { return 10; }
+end
+define actor Worker as
+process(
+int item
+) -> int ::
+return item;
+end
+later(): int { return 4; }
+end
+"#;
+    let once = format_source(source).unwrap();
+    assert!(once.contains(") -> int ::\n"), "{once}");
+    assert!(once.contains("  end\n  next() -> int {"), "{once}");
+    assert!(once.contains("  end\n  later(): int {"), "{once}");
+    assert_eq!(once, format_source(&once).unwrap());
+    let migrated = oreslang_format::format_source_with_mtd(source).unwrap();
+    assert!(migrated.contains("mtd sum("), "{migrated}");
+    assert!(migrated.contains("mtd process("), "{migrated}");
+    assert!(migrated.contains("mtd later(): int {"), "{migrated}");
+    assert_eq!(
+        migrated,
+        oreslang_format::format_source_with_mtd(&migrated).unwrap()
+    );
+}
+
+#[test]
+fn mtd_migration_distinguishes_generic_fields_from_generic_methods() {
+    let source = r#"define class Storage as
+List<int> items = []
+Map<int, int> counts = {}
+generic<T>(T value): T { return value; }
+nested<T, List<int>>(T value): T { return value; }
+end
+"#;
+    let migrated = oreslang_format::format_source_with_mtd(source).unwrap();
+    assert!(!migrated.contains("mtd List"), "{migrated}");
+    assert!(!migrated.contains("mtd Map"), "{migrated}");
+    assert!(migrated.contains("mtd generic<T>("), "{migrated}");
+    assert!(migrated.contains("mtd nested<T, List<int>>("), "{migrated}");
+    assert_eq!(
+        migrated,
+        oreslang_format::format_source_with_mtd(&migrated).unwrap()
+    );
+}
+
+#[test]
+fn symbol_instance_method_migration_preserves_computed_method_name() {
+    let source = r#"define class Iter as
+[Symbol.iterator](): int { return 1; }
+pub [Symbol.dispose]() -> void ::
+end
+mtd [Symbol.custom](): int { return 2; }
+end
+"#;
+    let normal = format_source(source).unwrap();
+    assert!(!normal.contains("mtd [Symbol.iterator]"), "{normal}");
+    let once = oreslang_format::format_source_with_mtd(source).unwrap();
+    assert!(once.contains("mtd [Symbol.iterator]() -> int {"), "{once}");
+    assert!(
+        once.contains("pub mtd [Symbol.dispose]() -> void ::"),
+        "{once}"
+    );
+    assert!(once.contains("mtd [Symbol.custom]() -> int {"), "{once}");
+    assert!(!once.contains("mtd mtd [Symbol.custom]"), "{once}");
+    assert_eq!(
+        once,
+        oreslang_format::format_source_with_mtd(&once).unwrap()
+    );
+}
+
+#[test]
+fn failure_signatures_and_recovery_preserve_semantics_and_are_idempotent() {
+    let source = "fnc fail(): void throws raises panics {\nraise 42;\n}\nfnc handle(): void {\ndefer || -> { recover(); };\n}\n";
+    let formatted = format_source(source).unwrap();
+    assert!(formatted.contains("throws raises panics"));
+    assert!(formatted.contains("raise 42;"));
+    assert!(formatted.contains("recover()"));
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn unchecked_call_markers_preserve_call_scope() {
+    let source = "fnc use(): void {\nval result = unchecked service.read(argument());\nval future = await unchecked fetch();\nval handled = trap unchecked read();\n}\n";
+    let formatted = format_source(source).unwrap();
+    assert!(formatted.contains("unchecked service.read(argument())"));
+    assert!(formatted.contains("await unchecked fetch()"));
+    assert!(formatted.contains("trap unchecked read()"));
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
+fn explicit_mtd_prefix_is_preserved_without_stealing_method_names() {
+    let source = r#"define class C as
+  pub mtd explicit(): int { return 2; }
+  mtd already() -> int { return 3; }
+  method(): int { return 4; }
+  fnc legacy(): int { return 5; }
+  fnc method(): int { return 8; }
+  mtd method(): int { return 9; }
+  static fnc helper(): int { return 6; }
+end
+pub fnc method(): int { return 7; }
+"#;
+    let formatted = oreslang_format::format_source(source).unwrap();
+    assert!(
+        formatted.contains("pub mtd explicit() -> int {"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("mtd already() -> int {"), "{formatted}");
+    assert!(formatted.contains("  method() -> int {"), "{formatted}");
+    assert!(formatted.contains("  legacy() -> int {"), "{formatted}");
+    assert!(
+        formatted.contains("  method() -> int {\n    return 8;\n  }"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("  mtd method() -> int {\n    return 9;\n  }"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("static fnc helper() -> int {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("pub fnc method() -> int {"),
+        "{formatted}"
+    );
+    assert!(!formatted.contains("  method explicit()"), "{formatted}");
+    assert_eq!(
+        formatted,
+        oreslang_format::format_source(&formatted).unwrap()
+    );
+}
+
+#[test]
+fn suspension_modifier_spellings_survive_rust_formatting() {
+    for spelling in ["suspends", "susp", "⧖", "∂"] {
+        let source = format!(
+            "pub {spelling} fnc fetch(): int {{ return 42; }}\n// {spelling} fnc comment\n"
+        );
+        let formatted = format_source(&source).unwrap();
+        assert!(formatted.contains(&format!("pub {spelling} fnc fetch")), "{formatted}");
+        assert!(formatted.contains(&format!("// {spelling} fnc comment")), "{formatted}");
+        assert_eq!(format_source(&formatted).unwrap(), formatted);
+    }
 }

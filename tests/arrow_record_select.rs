@@ -67,7 +67,7 @@ fn select_legacy_braced_body_remains_distinct_from_record_pattern() {
 fn malformed_explicit_arrow_without_block_fails_closed() {
     let source = "select { when readch input: int n -> print(n); }";
     let error = format_source(source).expect_err("missing braced arm body must fail");
-    assert!(error.message().contains("slim arrow must be followed by a braced body"));
+    assert!(error.message().contains("must be followed by a braced arm body"));
 }
 
 #[test]
@@ -85,4 +85,31 @@ fn do_match_as_record_projection_retains_arm_boundary() {
     assert!(once.contains("on Some as {v} -> {"), "{once}");
     assert!(once.contains("on None -> {"), "{once}");
     assert_eq!(format_source(&once).unwrap(), once);
+}
+
+#[test]
+fn rejects_split_arrow_in_typed_and_record_headers() {
+    for source in [
+        "select { when readch input: int n - > {} }",
+        "select { when readch input: int n -/*not an arrow*/> {} }",
+        "select { when readch input: let {x} - > {} }",
+        "select { default: - > {} }",
+    ] {
+        let error = format_source(source).expect_err("split arrow must not be admitted");
+        assert!(error.message().contains("contiguous"), "{error}");
+    }
+}
+
+#[test]
+fn empty_legacy_arm_does_not_steal_next_typed_or_stream_arrow() {
+    for next in [
+        "when readch next: int n -> { use(n); }",
+        "when stream >> val n -> { use(n); }",
+    ] {
+        let input = format!("select {{\nwhen readch first:\n{next}\n}}\n");
+        let result = format_source(&input).unwrap();
+        assert!(result.contains("when readch first: {\n  }"), "{result}");
+        assert!(result.contains(next.split(" {").next().unwrap()), "{result}");
+        assert_eq!(format_source(&result).unwrap(), result);
+    }
 }

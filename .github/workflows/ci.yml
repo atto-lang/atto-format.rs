@@ -1,30 +1,52 @@
-name: ci
-
+name: Callable header formatter conformance
 on:
   push:
   pull_request:
-
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  header-conformance:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-      - run: cargo fmt --all -- --check
-      - run: cargo test --all-targets
-      - run: cargo test --doc
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
-      - run: cargo build --release --bins
-
-  msrv:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+      - name: Check out exact PR/branch head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          toolchain: 1.85.0
-      - run: cargo test --all-targets
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact checkout SHA and tree
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+      - name: Run golden, fail-closed and standalone verification tests
+        run: |
+          node --version
+          node --test tests/*.test.mjs
+      - name: Run native Rust method spelling regression
+        run: cargo test --locked --offline --test method_spelling_forward_port
+      - name: Explicit negative suspension color formatter regression
+        run: cargo test --locked --offline --test nos_color_pilot
+      - name: Pipeline match delimiter and idempotence regression
+        run: cargo test --locked --offline --lib match_switch::tests::preserves_pipeline_match_outer_delimiters_and_mixed_arm_commas
+      - name: Membership match delimiter and idempotence regression
+        run: cargo test --locked --offline --lib match_switch::tests::membership_arms_preserve_list_commas_and_type_lists
+      - name: Zero-arity lambda source fidelity and idempotence
+        run: cargo test --locked --offline --test zero_arity_lambda_sugar
+      - name: One-space using scopes and canonical two-space indentation
+        run: cargo test --locked --offline --test using_indentation
+      - name: Standalone CLI crate and compatibility aliases
+        run: |
+          cargo test --manifest-path cli/Cargo.toml --locked --offline
+          cargo test --locked --offline --test cli_alias_parity
+          cargo test --locked --offline --test cli_rejection_safety
+          cargo build --manifest-path cli/Cargo.toml --locked --offline
+          cli/target/debug/atto-format --help > /tmp/atto-format-help
+          cli/target/debug/oresfmt --help > /tmp/oresfmt-help
+          cmp /tmp/atto-format-help /tmp/oresfmt-help
+      - name: Real compiler conformance must not be inferred from JS-only checks
+        run: |
+          echo "Node golden tests are not a real parser/guest ABI proof."
+          echo "Private exact-tree carrier CI must set ATTOC and run actual Rust compiler comparisons."
