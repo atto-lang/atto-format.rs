@@ -246,13 +246,21 @@ fn slim_arrow_before_select_body(
             "{" if nesting.is_empty() => {
                 // A record projection may begin directly at the header or
                 // follow a binding kind/type. It is a projection *only* when
-                // its balanced closing brace is immediately followed by ->.
-                // Otherwise this first brace is the legacy statement body.
+                // its balanced closing brace is followed by ->, or by a
+                // single binding name and -> for a typed record binding.
+                // Never scan arbitrarily beyond a possible legacy body.
                 let end = matching_brace(tokens, i)?;
-                return (end + 2 < limit
-                    && tokens[end + 1].text == "-"
-                    && tokens[end + 2].text == ">")
-                    .then_some(end + 1);
+                let next = end + 1;
+                let is_arrow = |at: usize| at + 1 < limit
+                    && tokens[at].text == "-" && tokens[at + 1].text == ">";
+                if is_arrow(next) {
+                    return Some(next);
+                }
+                let name = tokens.get(next)?;
+                let is_name = name.text.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                    && name.text.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    && !matches!(name.text, "when" | "case" | "on" | "default");
+                return (is_name && is_arrow(next + 1)).then_some(next + 1);
             }
             "-" if nesting.is_empty() && i + 1 < limit && tokens[i + 1].text == ">" => {
                 return Some(i);
