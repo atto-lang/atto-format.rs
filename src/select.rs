@@ -157,6 +157,13 @@ fn stream_receive_body(tokens: &[Token<'_>], arm: usize, limit: usize) -> Option
         .then_some(body)
 }
 
+/// Both bytes of an executable slim arrow must be contiguous.
+fn contiguous_slim_arrow(tokens: &[Token<'_>], at: usize) -> bool {
+    tokens.get(at).is_some_and(|t| t.text == "-")
+        && tokens.get(at + 1).is_some_and(|t| t.text == ">")
+        && tokens[at].end == tokens[at + 1].start
+}
+
 fn is_arm_start(tokens: &[Token<'_>], index: usize) -> bool {
     match tokens[index].text {
         "when" | "case" | "on" => {
@@ -224,6 +231,11 @@ fn slim_arrow_before_select_body(
     let mut nesting = Vec::new();
     let mut i = start;
     while i < limit {
+        // An arrow in a later arm must never retroactively become the
+        // delimiter of the current legacy arm.
+        if nesting.is_empty() && is_arm_start(tokens, i) {
+            return None;
+        }
         match tokens[i].text {
             "(" | "[" => nesting.push(tokens[i].text),
             ")" | "]" => {
@@ -452,6 +464,12 @@ pub(crate) fn normalize(source: &str) -> Result<String, FormatError> {
                     return Err(error(tokens[arm].start, "select arm requires ':'"));
                 }
                 if let Some(arrow) = slim_arrow_before_select_body(&tokens, header + 1, close) {
+                    if !contiguous_slim_arrow(&tokens, arrow) {
+                        return Err(error(
+                            tokens[arrow].start,
+                            "select slim arrow '->' must be contiguous",
+                        ));
+                    }
                     let body = arrow + 2; // tokenizer represents '->' as '-' and '>'
                     if tokens.get(body).is_none_or(|t| t.text != "{") {
                         return Err(error(
