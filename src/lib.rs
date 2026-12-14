@@ -8,6 +8,7 @@ use std::fmt;
 #[cfg(target_arch = "wasm32")]
 mod browser_wasm;
 mod inline_blocks;
+mod pipe_template_guard;
 mod keyword_blocks;
 mod match_switch;
 mod select;
@@ -683,6 +684,7 @@ fn reject_compact_bang_keywords(source: &str) -> Result<(), FormatError> {
 }
 
 fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatError> {
+    pipe_template_guard::reject(source)?;
     reject_compact_bang_keywords(source)?;
     reject_pointer_style_ownership_syntax(source)?;
     reject_multiline_literals(source)?;
