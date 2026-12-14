@@ -26,20 +26,21 @@ Named AttoLang callables must explicitly declare a return type, including `-> vo
 
 The formatter uses two spaces per ordinary indentation level, never tabs.
 A braced resource scope (`using expression as resource { ... }`, including
-`using await`) is indentation-neutral: its body and closing brace align
-with its header, even when resource scopes nest. Other blocks and multiline
-expression continuations retain their normal indentation. This changes
+`using await`) adds exactly one space to its body. Nested resource scopes
+add one space each; their closing braces align with their respective headers.
+Other blocks and multiline expression continuations retain their normal
+two-space indentation. This changes
 layout only; resource bindings, braces, evaluation order and cleanup
 semantics are not rewritten.
 
 ```atto
 fnc run() -> void {
   using open_resource() as first {
-  using open_resource() as second {
-  if ready then
-    consume(first, second);
-  fi
-  }
+   using open_resource() as second {
+    if ready then
+      consume(first, second);
+    fi
+   }
   }
 }
 ```

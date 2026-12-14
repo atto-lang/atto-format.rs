@@ -7,20 +7,20 @@ fn golden(input: &str, expected: &str) {
 }
 
 #[test]
-fn nested_using_scopes_are_flat_but_other_blocks_keep_two_spaces() {
+fn nested_using_scopes_add_one_space_but_other_blocks_add_two() {
     let expected = r#"pub susp fnc main() -> int {
   try {
     using await sqlite.open(path) as db {
-    using await fs.tail(path) as log {
-    using stdio.in.lines() as input {
-    loop {
-      if ready then
-        consume(db, log, input);
-      fi
-      break;
-    }
-    }
-    }
+     using await fs.tail(path) as log {
+      using stdio.in.lines() as input {
+       loop {
+         if ready then
+           consume(db, log, input);
+         fi
+         break;
+       }
+      }
+     }
     }
     return 0;
   } catch (err) {
@@ -74,13 +74,13 @@ return;
   using acquire(
     obj{value: 1}
   ) as resource {
-  use_resource(resource);
+   use_resource(resource);
   }
   using acquire() as other
   {
-  if ready then
-    use_resource(other);
-  fi
+   if ready then
+     use_resource(other);
+   fi
   }
   return;
 }
@@ -89,7 +89,7 @@ return;
 }
 
 #[test]
-fn strings_comments_and_contextual_member_names_do_not_open_flat_scopes() {
+fn strings_comments_and_contextual_member_names_do_not_open_using_scopes() {
     let expected = r#"fnc run() -> void {
   // using acquire() as fake {
   val text = "using acquire() as fake {";
@@ -98,8 +98,8 @@ fn strings_comments_and_contextual_member_names_do_not_open_flat_scopes() {
     resource.using();
   fi
   using acquire() as actual {
-  // literal closing brace }
-  use_resource(actual);
+   // literal closing brace }
+   use_resource(actual);
   }
   return;
 }
@@ -110,7 +110,7 @@ fn strings_comments_and_contextual_member_names_do_not_open_flat_scopes() {
 #[test]
 fn closing_multiple_scopes_on_one_line_does_not_dedent_the_parent() {
     let source = "fnc run() -> void {\nusing a() as x {\nusing b() as y {\nuse_resource(x, y);\n}}\nreturn;\n}\n";
-    let expected = "fnc run() -> void {\n  using a() as x {\n  using b() as y {\n  use_resource(x, y);\n  }}\n  return;\n}\n";
+    let expected = "fnc run() -> void {\n  using a() as x {\n   using b() as y {\n    use_resource(x, y);\n  }}\n  return;\n}\n";
     golden(source, expected);
 }
 
@@ -120,7 +120,7 @@ fn malformed_scope_is_not_repaired() {
 }
 
 #[test]
-fn original_stdio_select_demo_uses_flat_resource_layout_through_cli() {
+fn original_stdio_select_demo_uses_one_space_resource_layout_through_cli() {
     // Snapshot from atto-poc/atto-stdio-cli-demo.atto src/select.atto,
     // blob 9088591be1748fbf2be4b021578b7e6a04faf997.
     let source = include_str!("fixtures/using-stdio-select-demo.atto");
@@ -131,13 +131,13 @@ fn original_stdio_select_demo_uses_flat_resource_layout_through_cli() {
         .filter(|line| line.trim_start().starts_with("using "))
         .collect();
     assert_eq!(using_lines.len(), 3);
-    for line in using_lines {
-        assert!(line.starts_with("    using "), "{line}");
+    for (index, line) in using_lines.into_iter().enumerate() {
+        assert_eq!(line.len() - line.trim_start().len(), 4 + index, "{line}");
     }
-    for prefix in ["val recent =", "for line in", "loop {"] {
+    for (prefix, spaces) in [("val recent =", 6), ("for line in", 6), ("loop {", 7)] {
         assert!(
-            formatted.lines().any(|line| line.starts_with(&format!("    {prefix}"))),
-            "ordinary content must align with the using headers: {prefix}"
+            formatted.lines().any(|line| line.starts_with(&format!("{}{prefix}", " ".repeat(spaces)))),
+            "ordinary content must have exact indentation: {prefix}"
         );
     }
     assert!(formatted.lines().all(|line| !line.starts_with('\t')));
@@ -150,4 +150,31 @@ fn original_stdio_select_demo_uses_flat_resource_layout_through_cli() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), formatted);
+}
+
+#[test]
+fn mixed_scope_depths_have_exact_weighted_indentation_and_restore_the_parent() {
+    for depth in 1..=32 {
+        let mut input = String::from("fnc run() -> void {\n");
+        let mut expected = input.clone();
+        for level in 0..depth {
+            let header = format!("using acquire() as resource_{level} {{\n");
+            input.push_str(&header);
+            expected.push_str(&format!("{}{header}", " ".repeat(2 + level)));
+        }
+        input.push_str("if ready then\nwork();\nfi\n");
+        expected.push_str(&format!(
+            "{}if ready then\n{}work();\n{}fi\n",
+            " ".repeat(2 + depth),
+            " ".repeat(4 + depth),
+            " ".repeat(2 + depth)
+        ));
+        for level in (0..depth).rev() {
+            input.push_str("}\n");
+            expected.push_str(&format!("{}}}\n", " ".repeat(2 + level)));
+        }
+        input.push_str("return;\n}\n");
+        expected.push_str("  return;\n}\n");
+        golden(&input, &expected);
+    }
 }

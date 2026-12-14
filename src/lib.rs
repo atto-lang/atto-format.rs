@@ -83,8 +83,8 @@ enum BraceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BraceFrame {
     kind: BraceKind,
-    // A using scope owns its braces but contributes no display indentation.
-    flat_using: bool,
+    // A using scope owns its braces but contributes only one display space.
+    using_scope: bool,
     indent: usize,
     order: usize,
 }
@@ -620,7 +620,7 @@ fn expand_compact_end_delimited_callables(source: &str) -> Result<String, Format
 /// The current formatter is intentionally configuration-free:
 ///
 /// - two-space indentation, never tabs for indentation;
-/// - scoped `using` bodies and closing braces align with their headers;
+/// - scoped `using` bodies indent one space; their closing braces align with their headers;
 /// - braced static select arms, indented one level inside the select;
 /// - compact callable bodies expanded to one statement per line;
 /// - inline keyword conditionals expanded into indented then/else/fi lines;
@@ -723,7 +723,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     // Atto maybe v1 requires one explicit value-failure else before end.
     let mut maybe_else_orders = std::collections::HashSet::<usize>::new();
     let mut brace_stack: Vec<BraceFrame> = Vec::new();
-    let mut flat_using_depth = 0usize;
+    let mut using_scope_depth = 0usize;
     let mut pending_using_header = None;
     let mut keyword_stack: Vec<KeywordTerminator> = Vec::new();
     let mut lex = LexState::default();
@@ -982,9 +982,11 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
             .iter()
             .rev()
             .take(leading_closing_braces)
-            .filter(|frame| frame.flat_using)
+            .filter(|frame| frame.using_scope)
             .count();
-        let display_indent = indent.saturating_sub(flat_using_depth - closing_using);
+        // Convert structural levels into spaces. Each live using scope saves
+        // exactly one space compared with an ordinary two-space scope.
+        let display_indent = (indent * INDENT.len()).saturating_sub(using_scope_depth - closing_using);
 
         let mut ended_end_callable = None;
         if starts_end {
@@ -1102,12 +1104,16 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         // Align it with the declaration without closing the protocol frame.
         let protocol_header_as = structural.trim() == "as"
             && define_stack.last().is_some_and(|f| f.kind == DefineKind::Protocol);
-        let current_indent = display_indent.saturating_sub(usize::from(protocol_header_as))
-            + usize::from(lambda_expr_continuation.is_some())
+        // Display indentation and callable-end bookkeeping are measured in
+        // spaces, not levels; continuations remain ordinary two-space levels.
+        let continuation_levels = usize::from(lambda_expr_continuation.is_some())
             + usize::from(assignment_lambda_continuation)
             + usize::from(pending_callable_parameter_depth > 0 && !closes_multiline_callable)
             + paren_continuation
             + usize::from(operator_indent);
+        let current_indent = display_indent
+            .saturating_sub(usize::from(protocol_header_as) * INDENT.len())
+            + continuation_levels * INDENT.len();
         let annotation_line = structural.starts_with('@');
         // A callable whose parameter list is already expanded one-per-line
         // begins with `name(`; it must receive the same separation as the
@@ -1170,18 +1176,18 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         if lex.block_comment == 0 && structural_lex.block_comment > 0 {
             let leading = raw_line.len() - raw_line.trim_start_matches([' ', '\t']).len();
             block_comment_indent_shift =
-                (current_indent * INDENT.len()) as isize - leading as isize;
+                current_indent as isize - leading as isize;
         }
         if let Some(layout) = callable_parameter_layout {
             for (indent_offset, line) in layout {
                 out.push(format!(
                     "{}{}",
-                    INDENT.repeat(current_indent + indent_offset),
+                    " ".repeat(current_indent + indent_offset * INDENT.len()),
                     line
                 ));
             }
         } else {
-            out.push(format!("{}{}", INDENT.repeat(current_indent), content));
+            out.push(format!("{}{}", " ".repeat(current_indent), content));
         }
 
         let brace_events: Vec<(usize, char)> = structural
@@ -1198,9 +1204,9 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         for (at, event) in brace_events {
             match event {
                 '{' => {
-                    let flat_using = using_body_braces.binary_search(&at).is_ok();
-                    let kind = if flat_using {
-                        flat_using_depth += 1;
+                    let using_scope = using_body_braces.binary_search(&at).is_ok();
+                    let kind = if using_scope {
+                        using_scope_depth += 1;
                         BraceKind::Other
                     } else if callable_open_available {
                         callable_open_available = false;
@@ -1213,7 +1219,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                     next_order += 1;
                     brace_stack.push(BraceFrame {
                         kind,
-                        flat_using,
+                        using_scope,
                         indent: current_indent,
                         order: next_order,
                     });
@@ -1231,8 +1237,8 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                     let frame = brace_stack.pop().ok_or_else(|| {
                         FormatError::new(line_no, "encountered `}` without a matching `{`")
                     })?;
-                    if frame.flat_using {
-                        flat_using_depth -= 1;
+                    if frame.using_scope {
+                        using_scope_depth -= 1;
                     }
                     if frame.kind == BraceKind::Callable {
                         ended_callable = Some(frame.indent);
