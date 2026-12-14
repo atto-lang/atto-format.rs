@@ -978,8 +978,12 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         indent = indent.saturating_sub(pre_dedent);
         // Leading closers have already been subtracted structurally. Exclude
         // their using frames from the display-only offset as well.
-        let closing_using = brace_stack.iter().rev().take(leading_closing_braces)
-            .filter(|frame| frame.flat_using).count();
+        let closing_using = brace_stack
+            .iter()
+            .rev()
+            .take(leading_closing_braces)
+            .filter(|frame| frame.flat_using)
+            .count();
         let display_indent = indent.saturating_sub(flat_using_depth - closing_using);
 
         let mut ended_end_callable = None;
@@ -1624,7 +1628,7 @@ struct UsingHeader {
 
 fn using_body_braces(line: &str, pending: &mut Option<UsingHeader>) -> Vec<usize> {
     let mut bodies = Vec::new();
-    if line.trim().is_empty() {
+    if line.trim().is_empty() || (pending.is_none() && !line.contains("using")) {
         return bodies;
     }
     if pending.as_ref().is_some_and(|header| {
@@ -1663,7 +1667,8 @@ fn using_body_braces(line: &str, pending: &mut Option<UsingHeader>) -> Vec<usize
                         0
                     };
                 }
-            } else if statement_start && word == "using"
+            } else if statement_start
+                && word == "using"
                 && line[end..].starts_with(char::is_whitespace)
             {
                 *pending = Some(UsingHeader::default());
@@ -3434,7 +3439,11 @@ fn is_callable_body_header(structural: &str, signature_context: bool) -> bool {
     }
     let lower = structural.trim_start();
     // Scoped resource acquisition is not a bare method declaration.
-    if lower.strip_prefix("using").is_some_and(|tail| tail.starts_with(char::is_whitespace)) {
+    if lower.strip_prefix("using").is_some_and(|tail| {
+        tail.starts_with(char::is_whitespace)
+            && (!tail.trim_start().starts_with('(')
+                || !using_body_braces(lower, &mut None).is_empty())
+    }) {
         return false;
     }
     // The first parenthesis of a named typed binding belongs to its type,

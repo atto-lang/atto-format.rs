@@ -118,3 +118,36 @@ fn closing_multiple_scopes_on_one_line_does_not_dedent_the_parent() {
 fn malformed_scope_is_not_repaired() {
     assert!(format_source("fnc run() -> void {\nusing a() as x {\nreturn;\n}\n").is_err());
 }
+
+#[test]
+fn original_stdio_select_demo_uses_flat_resource_layout_through_cli() {
+    // Snapshot from atto-poc/atto-stdio-cli-demo.atto src/select.atto,
+    // blob 9088591be1748fbf2be4b021578b7e6a04faf997.
+    let source = include_str!("fixtures/using-stdio-select-demo.atto");
+    let formatted = format_source(source).unwrap();
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+    let using_lines: Vec<_> = formatted
+        .lines()
+        .filter(|line| line.trim_start().starts_with("using "))
+        .collect();
+    assert_eq!(using_lines.len(), 3);
+    for line in using_lines {
+        assert!(line.starts_with("    using "), "{line}");
+    }
+    for prefix in ["val recent =", "for line in", "loop {"] {
+        assert!(
+            formatted.lines().any(|line| line.starts_with(&format!("    {prefix}"))),
+            "ordinary content must align with the using headers: {prefix}"
+        );
+    }
+    assert!(formatted.lines().all(|line| !line.starts_with('\t')));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/using-stdio-select-demo.atto");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_oresfmt"))
+        .arg("--stdout")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), formatted);
+}
