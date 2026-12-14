@@ -50,8 +50,10 @@ fn case(seed: u64) -> String {
     let mut rng = Rng(seed);
     let value = rng.choose(10000);
     let other = rng.choose(10000);
-    let gap = [" ", "  ", "\t", "\n"][rng.choose(4)];
-    let inner = if rng.choose(2) == 0 {
+    // Explicit Cartesian coverage: low LCG bits correlate successive modulo
+    // choices and previously tied the gap to the nested statement shape.
+    let gap = [" ", "  ", "\t", "\n"][(seed % 4) as usize];
+    let inner = if (seed / 4) % 2 == 0 {
         format!("if nested; then return {value}; else return {other}; fi")
     } else {
         "if nested; then first(); second(); fi".to_string()
@@ -70,6 +72,13 @@ fn seeded_conditional_cases_preserve_structure_and_reach_fixed_point() {
             panic!("seed {seed}: second format failed: {error:?}\n{formatted}")
         });
         assert_eq!(twice, formatted, "seed {seed}: not idempotent");
+        for line in formatted.lines() {
+            let prefix = line.len() - line.trim_start_matches([' ', '\t']).len();
+            assert!(
+                line.as_bytes()[..prefix].iter().all(|&b| b == b' ') && prefix % 2 == 0,
+                "seed {seed}: non-two-space indentation in {line:?}"
+            );
+        }
         assert_eq!(
             significant(&input),
             significant(&formatted),
@@ -105,4 +114,18 @@ fn guards_continued_returns_with_skipped_trivia() {
         );
         assert_eq!(format_source(&formatted).unwrap(), formatted);
     }
+}
+
+#[test]
+fn generator_covers_each_gap_and_statement_shape() {
+    let mut counts = [[0; 2]; 4];
+    for seed in 0..512_u64 {
+        let input = case(seed);
+        let gap = [" ", "  ", "\t", "\n"][(seed % 4) as usize];
+        let nested_returns = (seed / 4) % 2 == 0;
+        assert!(input.contains(&format!("then{gap}if nested; then")));
+        assert_eq!(input.contains("then first(); second();"), !nested_returns);
+        counts[(seed % 4) as usize][usize::from(nested_returns)] += 1;
+    }
+    assert_eq!(counts, [[64; 2]; 4]);
 }
