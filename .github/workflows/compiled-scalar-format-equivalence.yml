@@ -1,0 +1,36 @@
+name: Compiled scalar formatter equivalence (JS guest only)
+on:
+  pull_request:
+    paths: ['src/**', 'cli/**', 'Cargo.toml', 'Cargo.lock', 'scripts/check-compiled-scalar-format-equivalence.mjs', '.github/workflows/compiled-scalar-format-equivalence.yml']
+  push:
+    branches: [main]
+    paths: ['src/**', 'cli/**', 'Cargo.toml', 'Cargo.lock', 'scripts/check-compiled-scalar-format-equivalence.mjs', '.github/workflows/compiled-scalar-format-equivalence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  js-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compile exact public formatter and execute original and formatted JS guests
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          JS_SHA: ae08a800adb3ccd82971343cfbe2e8f5134a5f61
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='FORMATTER_SOURCE %H %T'
+          js="$RUNNER_TEMP/atto-js-compiler"
+          git init "$js"
+          git -C "$js" fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$JS_SHA"
+          git -C "$js" checkout --detach FETCH_HEAD
+          test "$(git -C "$js" rev-parse HEAD)" = "$JS_SHA"
+          git -C "$js" log -1 --format='COMPILER_SOURCE %H %T'
+          cargo build --manifest-path cli/Cargo.toml --locked --offline --bin atto-format
+          node scripts/check-compiled-scalar-format-equivalence.mjs cli/target/debug/atto-format "$js"
+          git diff --exit-code
