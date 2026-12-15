@@ -803,6 +803,18 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         content = canonicalize_rt_cooperate_line(&content, lex);
         content = canonicalize_ownership_aliases_line(&content, lex);
         content = canonicalize_same_name_const_pair(&content, lex);
+        // A const sigil is not an annotation. Only normalize a proven local
+        // declaration head in an active callable, never a continuation or
+        // a contextual pattern/module/member marker.
+        if pending_callable_parameter_depth == 0
+            && expr_paren_balance == 0
+            && !pending_assignment_continuation
+            && lambda_expr_continuation.is_none()
+            && (brace_stack.iter().any(|f| f.kind == BraceKind::Callable)
+                || define_stack.iter().any(|f| f.kind == DefineKind::Callable))
+        {
+            content = canonicalize_local_const_sigil(&content, lex);
+        }
         // Generator declaration headers are preserved verbatim (apart from
         // indentation). The production backends currently admit disjoint
         // spellings: Java accepts `fnc gen*`, `async fnc gen*` and
@@ -4168,6 +4180,58 @@ struct WordSpan {
 /// and its evaluation order are unchanged. Only plain ASCII identifiers
 /// are rewritten; unsupported spellings and comments between tokens stay
 /// untouched rather than guessing the compiler's lexical interpretation.
+// Conservative lexical formatting for simple local declaration heads.
+// Complex/generic type heads, annotations and ambiguous syntax are left alone.
+fn canonicalize_local_const_sigil(line: &str, initial: LexState) -> String {
+    if initial.block_comment > 0 || initial.quote.is_some() {
+        return line.to_owned();
+    }
+    let marker = if line.starts_with('@') {
+        0
+    } else if let Some(rest) = line.strip_prefix("int") {
+        let tail = rest.trim_start_matches([' ', '\t']);
+        if tail.len() == rest.len() || !tail.starts_with('@') {
+            return line.to_owned();
+        }
+        line.len() - tail.len()
+    } else {
+        return line.to_owned();
+    };
+    let tail = &line[marker + 1..];
+    let Some((head, rhs)) = tail.split_once('=') else {
+        return line.to_owned();
+    };
+    if rhs.starts_with('=') || rhs.starts_with('>') {
+        return line.to_owned();
+    }
+    let mut head = head.trim();
+    if let Some(rest) = head.strip_prefix("mut") {
+        if rest.starts_with([' ', '\t']) {
+            head = rest.trim_start();
+        }
+    }
+    let ident = |s: &str| {
+        s.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && !matches!(s, "mut" | "const" | "let" | "val")
+    };
+    let valid = if let Some((name, ty)) = head.split_once(':') {
+        ident(name.trim()) && ident(ty.trim())
+    } else {
+        let words: Vec<_> = head.split_whitespace().collect();
+        match words.as_slice() {
+            [name] => ident(name),
+            [ty, name] => ident(ty) && ident(name),
+            [name, "as", ty] => ident(name) && ident(ty),
+            _ => false,
+        }
+    };
+    if !valid {
+        return line.to_owned();
+    }
+    format!("{} {}", &line[..marker + 1], tail.trim_start_matches([' ', '\t']))
+}
+
 fn canonicalize_same_name_const_pair(line: &str, initial: LexState) -> String {
     if initial.block_comment > 0 || initial.quote.is_some() {
         return line.to_owned();
