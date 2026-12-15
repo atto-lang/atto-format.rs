@@ -78,6 +78,19 @@ fn callee(t: Option<&Token>) -> bool {
 // Return the end of a recognized, simple literal-list call or decline the
 // island. In particular, operators and arbitrary expression starters are
 // not consumed by a guessed precedence parser.
+// Recognize only an unmistakable scalar comma list in the nested-call
+// diagnostic. This is not a general adjacent-identifier rejection rule.
+fn literal_list_end(ts: &[Token], mut at: usize) -> Option<usize> {
+    if !scalar(ts.get(at)) { return None; }
+    let mut count = 1;
+    at += 1;
+    while punct(ts.get(at), ',') && scalar(ts.get(at + 1)) {
+        count += 1;
+        at += 2;
+    }
+    (count >= 2).then_some(at)
+}
+
 fn check_root(ts: &[Token], root: usize) -> Result<(), FormatError> {
     let mut at = root;
     if word(ts.get(at)) == Some("return") {
@@ -95,6 +108,28 @@ fn check_root(ts: &[Token], root: usize) -> Result<(), FormatError> {
         at += 2;
     }
     let Some(first) = ts.get(at + 1) else { return Ok(()); };
+    // A root call followed by an ungrouped second callee and a literal
+    // comma list has no well-defined nested argument boundary.
+    if callee(Some(first)) && gap(&ts[at], first) {
+        if let Some(inner_first) = ts.get(at + 2) {
+            if gap(first, inner_first) && literal_list_end(ts, at + 2)
+                .is_some_and(|end| punct(ts.get(end), ';')) {
+                return Err(FormatError::new(ts[start].line,
+                    "E_BARE_CALL_NESTING: group the nested invocation"));
+            }
+        }
+    }
+    // A conventional call's opening parenthesis is not a dedicated
+    // grouping delimiter for an unparenthesized first argument.
+    if punct(Some(first), '(') && callee(ts.get(at + 2)) {
+        if let (Some(inner), Some(inner_first)) = (ts.get(at + 2), ts.get(at + 3)) {
+            if gap(inner, inner_first) && literal_list_end(ts, at + 3)
+                .is_some_and(|end| punct(ts.get(end), ')')) {
+                return Err(FormatError::new(ts[start].line,
+                    "E_BARE_CALL_NESTING: group the nested invocation"));
+            }
+        }
+    }
     if !scalar(Some(first)) || !gap(&ts[at], first) { return Ok(()); }
     at += 1;
     // Limit this guard to complete simple literal items. A nested or
@@ -149,6 +184,19 @@ pub(crate) fn reject_unterminated_literal_calls(source: &str) -> Result<(), Form
 #[cfg(test)]
 mod tests {
     use super::reject_unterminated_literal_calls as check;
+    #[test]
+    fn nested_call_boundaries_are_not_guessed() {
+        for src in ["foo bar 4, 5;", "foo(bar 4, 5);",
+                    "return foo(bar 4, 5);", "let x = foo bar 4, 5;"] {
+            assert!(check(src).unwrap_err().message().contains("E_BARE_CALL_NESTING"), "{src}");
+        }
+        for src in ["foo 4, (bar 5, 6), 8;", "foo(4, (bar 5, 6), 8);",
+                    "foo((bar 4, 5));", "foo(bar(4, 5));", "foo bar;",
+                    "const int value = 4;", "return foo + 4;", "foo \"bar 4, 5\";"] {
+            assert!(check(src).is_ok(), "{src}");
+        }
+    }
+
     #[test]
     fn explicit_terminator_and_comments() {
         for src in ["foo 4, 5;", "foo.call\n4,\n5;", "return foo \"a;\", 5;",
