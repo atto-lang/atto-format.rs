@@ -1,0 +1,167 @@
+//! Conservative statement-root guard for literal-led bare calls.
+//! This is deliberately a grammar subset, not a general Atto parser.
+//! Complex arguments, receiver resolution and ambiguous identifier operands
+//! remain the compiler's responsibility. Never insert a semicolon here.
+use crate::{FormatError, LexState, scan_visible_with_literals};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Kind { Word(String), Scalar, Punct(char) }
+#[derive(Clone, Debug)]
+struct Token { kind: Kind, line: usize, start: usize, end: usize }
+
+fn tokens(source: &str) -> Vec<Token> {
+    let mut result = Vec::new();
+    let mut lex = LexState::default();
+    for (i, line) in source.lines().enumerate() {
+        let visible = scan_visible_with_literals(line, &mut lex);
+        let mut at = 0;
+        while at < visible.len() {
+            let start = at;
+            let c = visible[at];
+            at += 1;
+            if c.is_whitespace() { continue; }
+            let kind = if c == '\u{1}' {
+                Kind::Scalar
+            } else if c.is_ascii_digit() {
+                while at < visible.len()
+                    && (visible[at].is_ascii_alphanumeric() || visible[at] == '_') {
+                    at += 1;
+                }
+                // Unit suffixes, exponents, bases and other numeric grammar
+                // are intentionally outside the simple integer pilot.
+                if visible[start..at].iter().all(|x| x.is_ascii_digit() || *x == '_') {
+                    Kind::Scalar
+                } else {
+                    Kind::Punct('\u{2}')
+                }
+            } else if c.is_alphabetic() || c == '_' {
+                while at < visible.len() && (visible[at].is_alphanumeric() || visible[at] == '_') {
+                    at += 1;
+                }
+                Kind::Word(visible[start..at].iter().collect())
+            } else {
+                Kind::Punct(c)
+            };
+            result.push(Token { kind, line: i + 1, start, end: at });
+        }
+    }
+    result
+}
+
+fn word(t: Option<&Token>) -> Option<&str> {
+    match &t?.kind { Kind::Word(s) => Some(s), _ => None }
+}
+fn punct(t: Option<&Token>, c: char) -> bool {
+    t.is_some_and(|t| t.kind == Kind::Punct(c))
+}
+fn scalar(t: Option<&Token>) -> bool {
+    t.is_some_and(|t| t.kind == Kind::Scalar || matches!(&t.kind, Kind::Word(s) if s == "true" || s == "false"))
+}
+fn gap(a: &Token, b: &Token) -> bool {
+    b.line > a.line || (b.line == a.line && b.start > a.end)
+}
+fn callee(t: Option<&Token>) -> bool {
+    word(t).is_some_and(|w| !matches!(w,
+        "return" | "let" | "val" | "const" | "mut" | "final" | "set" |
+        "fnc" | "routine" | "mtd" | "method" | "constructor" | "define" |
+        "class" | "actor" | "struct" | "record" | "enum" | "type" | "module" |
+        "pub" | "static" | "private" | "public" | "import" | "export" |
+        "if" | "elif" | "elseif" | "else" | "fi" | "then" | "while" |
+        "for" | "loop" | "repeat" | "until" | "do" | "done" | "begin" | "end" |
+        "match" | "switch" | "select" | "case" | "on" | "when" | "default" |
+        "over" | "try" | "catch" | "finally" | "defer" | "recover" |
+        "throw" | "raise" | "panic" | "yield" | "await" | "spawn" | "new" |
+        "task" | "sync" | "using" | "with" | "as" | "is" | "of" | "in" |
+        "readch" | "writech" | "rt" | "unit" | "dimension" | "true" | "false"))
+}
+
+// Return the end of a recognized, simple literal-list call or decline the
+// island. In particular, operators and arbitrary expression starters are
+// not consumed by a guessed precedence parser.
+fn check_root(ts: &[Token], root: usize) -> Result<(), FormatError> {
+    let mut at = root;
+    if word(ts.get(at)) == Some("return") {
+        at += 1;
+    } else if matches!(word(ts.get(at)), Some("let" | "val" | "const")) {
+        // Only the ordinary untyped declaration prefix is admitted here.
+        if word(ts.get(at + 1)).is_none() || !punct(ts.get(at + 2), '=') {
+            return Ok(());
+        }
+        at += 3;
+    }
+    if !callee(ts.get(at)) { return Ok(()); }
+    let start = at;
+    if punct(ts.get(at + 1), '.') && word(ts.get(at + 2)).is_some() {
+        at += 2;
+    }
+    let Some(first) = ts.get(at + 1) else { return Ok(()); };
+    if !scalar(Some(first)) || !gap(&ts[at], first) { return Ok(()); }
+    at += 1;
+    // Limit this guard to complete simple literal items. A nested or
+    // operator-bearing argument is not certified by this island.
+    loop {
+        let previous = &ts[at];
+        let next = ts.get(at + 1);
+        if punct(next, ';') { return Ok(()); }
+        if punct(next, ',') {
+            if scalar(ts.get(at + 2)) {
+                at += 2;
+                continue;
+            }
+            if punct(ts.get(at + 2), ',') || punct(ts.get(at + 2), ';')
+                || punct(ts.get(at + 2), '}') || ts.get(at + 2).is_none() {
+                return Err(FormatError::new(ts[start].line,
+                    "E_BARE_CALL_ARGUMENT: expected argument after comma"));
+            }
+            return Ok(());
+        }
+        // Only a true statement boundary is evidence of a missing
+        // terminator. Unknown same-line grammar is left alone.
+        let boundary = next.is_none() || punct(next, '}')
+            || matches!(word(next), Some("end" | "fi" | "done" | "else" | "elif" | "elseif" | "catch" | "finally"))
+            || next.is_some_and(|t| t.line > previous.line && matches!(&t.kind, Kind::Word(_) | Kind::Scalar));
+        if boundary {
+            return Err(FormatError::new(ts[start].line,
+                "E_BARE_CALL_TERMINATOR: unparenthesized invocation requires an explicit ';'"));
+        }
+        return Ok(());
+    }
+}
+
+pub(crate) fn reject_unterminated_literal_calls(source: &str) -> Result<(), FormatError> {
+    let ts = tokens(source);
+    let mut grouping = 0usize;
+    for (i, t) in ts.iter().enumerate() {
+        let prev = i.checked_sub(1).and_then(|n| ts.get(n));
+        let root = prev.is_none() || punct(prev, ';') || punct(prev, '{') || punct(prev, '}')
+            || prev.is_some_and(|p| p.line < t.line
+                && !matches!(&p.kind, Kind::Punct(',' | '=' | '+' | '-' | '*' | '/' | '|' | '&' | ':' | '<' | '>' | '.')));
+        if grouping == 0 && root { check_root(&ts, i)?; }
+        match &t.kind {
+            Kind::Punct('(' | '[') => grouping += 1,
+            Kind::Punct(')' | ']') => grouping = grouping.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reject_unterminated_literal_calls as check;
+    #[test]
+    fn explicit_terminator_and_comments() {
+        for src in ["foo 4, 5;", "foo.call\n4,\n5;", "return foo \"a;\", 5;",
+                    "foo 4, /* nested /* ; */ */ 5;", "foo(4, 5)",
+                    "let x = foo + 4;", "const int n = 4;", "// foo 4, 5",
+                    "let text = \"foo 4, 5\";", "foo 4 + 5;"] {
+            assert!(check(src).is_ok(), "{src}");
+        }
+        for src in ["foo 4, 5", "foo.call\n4,\n5", "foo 4, 5 // ;",
+                    "foo 4, 5 /* ; */", "fnc f() -> void { foo 4, 5 }",
+                    "let n = foo 4, 5\nreturn n;", "return foo 4, 5\nbar 8;"] {
+            let err = check(src).unwrap_err();
+            assert!(err.message().contains("E_BARE_CALL_TERMINATOR"), "{src}: {err}");
+        }
+    }
+}
