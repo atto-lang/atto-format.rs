@@ -14,6 +14,7 @@ mod match_switch;
 mod select;
 mod unused_imports;
 mod record_key_quotes;
+mod bare_invocation_guard;
 
 const INDENT: &str = "  ";
 
@@ -688,6 +689,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     reject_compact_bang_keywords(source)?;
     reject_pointer_style_ownership_syntax(source)?;
     reject_multiline_literals(source)?;
+    bare_invocation_guard::reject_unterminated_literal_calls(source)?;
     let normalized = source.replace("\r\n", "\n");
     // A bare CR is not normalized: the conformance spec (import-v1) ends a
     // `//` comment at CR, while the Java and LLVM lexers keep scanning to LF.
@@ -5174,6 +5176,14 @@ fn has_line_comment(line: &str, initial: LexState) -> bool {
 }
 
 fn scan_visible(line: &str, state: &mut LexState) -> Vec<char> {
+    scan_visible_impl(line, state, false)
+}
+
+fn scan_visible_with_literals(line: &str, state: &mut LexState) -> Vec<char> {
+    scan_visible_impl(line, state, true)
+}
+
+fn scan_visible_impl(line: &str, state: &mut LexState, mark_literals: bool) -> Vec<char> {
     let chars: Vec<char> = line.chars().collect();
     let mut visible = Vec::new();
     let mut i = 0usize;
@@ -5223,7 +5233,7 @@ fn scan_visible(line: &str, state: &mut LexState) -> Vec<char> {
             continue;
         }
         if matches!(c, '"' | '\'' | '`') {
-            visible.push(' ');
+            visible.push(if mark_literals { '\u{1}' } else { ' ' });
             state.quote = Some(c);
             i += 1;
             continue;
