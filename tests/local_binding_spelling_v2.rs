@@ -40,3 +40,42 @@ fn shadowing_and_cast_forms_remain_in_source_order() {
     assert!(compact.contains("letintz=10;letz:int=20;letzasint=30;letz=42asint;"));
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
+
+#[test]
+fn local_const_sigils_have_one_space_and_keep_redundant_mut() {
+    let forms = [
+        ("@x = 42;", "@ x = 42;"),
+        ("@    x = 42;", "@ x = 42;"),
+        ("@mut x = 42;", "@ mut x = 42;"),
+        ("@x: int = 42;", "@ x: int = 42;"),
+        ("@x as int = 42;", "@ x as int = 42;"),
+        ("@int x = 42;", "@ int x = 42;"),
+        ("int @x = 42;", "int @ x = 42;"),
+        ("int @mut x = 42;", "int @ mut x = 42;"),
+        ("@voltage: Voltage = 12 V;", "@ voltage: Voltage = 12 V;"),
+        ("val mut x = 42;", "val mut x = 42;"),
+    ];
+    for (input, expected) in forms {
+        let source = format!("fnc main(): int {{\n  {input}\n  return 42;\n}}\n");
+        let formatted = format_source(&source).expect(input);
+        assert!(formatted.lines().any(|line| line.trim() == expected), "{input}: {formatted}");
+        assert_eq!(format_source(&formatted).unwrap(), formatted, "{input}");
+    }
+}
+
+#[test]
+fn sigil_spacing_preserves_non_declaration_contexts() {
+    let source = r#"@deprecated
+fnc main(): int {
+  // @x = 42;
+  /* @mut x = 42; */
+  const text = "@x = 42;";
+  return 42;
+}
+"#;
+    let formatted = format_source(source).unwrap();
+    for expected in ["@deprecated", "// @x = 42;", "/* @mut x = 42; */", "const text = \"@x = 42;\";"] {
+        assert!(formatted.contains(expected), "{formatted}");
+    }
+    assert_eq!(format_source(&formatted).unwrap(), formatted);
+}
