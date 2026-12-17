@@ -22,3 +22,5 @@ jobs:
         run: cargo test --locked --offline --lib pair_capture_v3_tests
       - name: Full formatter library regression
         run: cargo test --locked --offline --lib
+      - name: Require marker-free invocation acceptance tests
+        run: cargo test --locked --offline --test unparenthesized_invocation

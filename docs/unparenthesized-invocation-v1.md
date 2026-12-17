@@ -1,0 +1,5 @@
+# Unparenthesized invocation formatter target
+
+See [spec #850](https://github.com/atto-lang/atto-spec/issues/850), [spec PR #851](https://github.com/atto-lang/atto-spec/pull/851) and formatter #136. No new invocation marker. Preserve conventional, bare and explicitly grouped call styles. Require a real terminating semicolon on the enclosing bare-call statement; neither a newline nor a brace, EOF, or comment can substitute.
+
+The integration tests exercise the existing public format_source API. Run `cargo test --locked --test unparenthesized_invocation`. They are active acceptance tests, NOT_EXECUTED in this authoring environment. Do not merge until implementation and tests pass. They do not certify parsing or guest semantics. Use existing grammar-aware call recognition and lexer/trivia handling before any repair pass; do not use an adjacent-word heuristic that could misclassify declarations. A diagnostic should identify the first unterminated call, preserving its original line. Compare valid fixture ASTs and executable results with conventional calls using real compiler frontends before certifying parity.
