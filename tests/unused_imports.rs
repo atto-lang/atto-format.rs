@@ -197,11 +197,8 @@ pub fnc main(): void {
 }
 "#;
     let formatted = canonical(src);
-    assert!(
-        formatted.contains(
-            "// import class Éclair from \"https://example.invalid/oresfmt: keep-import\";"
-        )
-    );
+    assert!(formatted
+        .contains("// import class Éclair from \"https://example.invalid/oresfmt: keep-import\";"));
     assert!(formatted.contains("\nimport class Météo from"));
 }
 
@@ -354,6 +351,131 @@ pub fnc main(): void {
     let formatted = canonical(src);
     assert!(formatted.contains("// import types ("));
     assert!(formatted.contains("// ) from \"./confirmed-pure\";"));
+}
+
+#[test]
+fn kind_inside_groups_and_group_aliases_bind_correctly() {
+    // Kind-inside spelling: `(class C, D)`; referencing D keeps it active.
+    let src = r#"// oresfmt: pure-import
+import (class C, D) from "./x";
+pub fnc main(): void {
+  val D d;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import (class C, D)"));
+    // Aliases inside groups bind the alias, not the original name.
+    let src = r#"// oresfmt: pure-import
+import class [C as Data, D] from "./x";
+pub fnc main(): void {
+  val Data d;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import class [C as Data, D]"));
+    let src = r#"// oresfmt: pure-import
+import class [C as Data, D] from "./x";
+pub fnc main(): void {
+  val C c;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("// import class [C as Data, D]"));
+}
+
+#[test]
+fn outer_mixed_lists_and_undelimited_lists_bind_every_member() {
+    let src = r#"// oresfmt: pure-import
+import (class C, fnc f, (module x, y, z)) from pkg "@foo/bar/baz";
+pub fnc main(): void {
+  val z v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import (class C, fnc f, (module x, y, z))"));
+    let src = r#"// oresfmt: pure-import
+import fnc sleep, now from std.time;
+pub fnc main(): void {
+  now();
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import fnc sleep, now from std.time"));
+}
+
+#[test]
+fn namespace_kinds_and_package_imports_bind_roots() {
+    let src = r#"// oresfmt: pure-import
+import namespace (z), ns [w] from "./x";
+pub fnc main(): void {
+  val w v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import namespace (z), ns [w]"));
+    let src = r#"// oresfmt: pure-import
+import namespace std.collections;
+pub fnc main(): void {
+  val std v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import namespace std.collections"));
+    let src = r#"// oresfmt: pure-import
+import pkg "@org/project/package";
+pub fnc main(): void {
+  val package v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import pkg \"@org/project/package\""));
+    let src = r#"// oresfmt: pure-import
+import pkg "@org/project/package" as p;
+pub fnc main(): void {
+  val p v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import pkg \"@org/project/package\" as p"));
+}
+
+#[test]
+fn direct_paths_and_brace_trees_bind_leaves_and_self() {
+    let src = r#"// oresfmt: pure-import
+import std.collections.HashMap;
+pub fnc main(): void {
+  val HashMap v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import std.collections.HashMap"));
+    let src = r#"// oresfmt: pure-import
+import std.collections as col;
+pub fnc main(): void {
+  val col v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("import std.collections as col"));
+    let src = r#"// oresfmt: pure-import
+import std.{
+  collections.{HashMap, HashSet},
+  io.{Read, Write},
+};
+pub fnc main(): void {
+  val Read v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("io.{Read, Write}"));
+    let src = r#"// oresfmt: pure-import
+import std.collections.{self as col, HashMap, HashSet};
+pub fnc main(): void {
+  val col v;
+  return;
+}
+"#;
+    assert!(canonical(src).contains("self as col"));
 }
 
 #[test]

@@ -186,8 +186,9 @@ fn package_literal<'a>(token: &Token, source: &'a str) -> Option<&'a str> {
         || identity.starts_with('/')
         || identity.ends_with('/')
         || identity.contains("//")
-        || !identity.chars().all(|ch| ch.is_ascii_alphanumeric()
-            || matches!(ch, '_' | '-' | '.' | '/' | '@' | '+'))
+        || !identity
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '@' | '+'))
     {
         return None;
     }
@@ -201,20 +202,307 @@ fn safe_package_alias(name: &str) -> bool {
     if !first.is_ascii_alphabetic() && first != '_' {
         return false;
     }
-    if !name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+    if !name
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
         return false;
     }
-    !matches!(name, "import" | "from" | "as" | "module" | "pkg"
-        | "class" | "actor" | "type" | "fnc" | "pub" | "self"
-        | "use" | "namespace")
+    !matches!(
+        name,
+        "import"
+            | "from"
+            | "as"
+            | "module"
+            | "pkg"
+            | "class"
+            | "actor"
+            | "type"
+            | "fnc"
+            | "pub"
+            | "self"
+            | "use"
+            | "namespace"
+    )
 }
 
 fn package_implicit_binding(identity: &str) -> Option<String> {
-    let name = identity.rsplit('.').next()?;
+    // Project-root paths (`+/math`) have no implicit package binding.
+    if identity.starts_with('+') {
+        return None;
+    }
+    let name = identity.rsplit(['/', '.']).next()?;
     if !safe_package_alias(name) {
         return None;
     }
     Some(name.to_string())
+}
+
+fn static_kind(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "fnc" => "fnc",
+        "module" => "module",
+        "const" => "const",
+        "class" => "class",
+        "actor" => "actor",
+        "enum" => "enum",
+        "type" => "type",
+        "trait" => "trait",
+        "interface" => "interface",
+        "struct" => "struct",
+        "contract" => "contract",
+        "types" => "types",
+        "namespace" | "ns" => "namespace",
+        _ => return None,
+    })
+}
+
+fn is_namespace_kind(kind: Option<&str>) -> bool {
+    kind == Some("namespace")
+}
+
+/// Parse a dotted qualified name (`std.collections.HashMap`).
+fn parse_qualified_name(tokens: &[Token], at: &mut usize) -> Option<Vec<String>> {
+    let mut parts = vec![take_word(tokens, at)?.to_string()];
+    while tokens.get(*at)?.mark('.') {
+        *at += 1;
+        parts.push(take_word(tokens, at)?.to_string());
+    }
+    Some(parts)
+}
+
+/// Bind one selector (`export_spec` / `namespace_spec`): a qualified
+/// name with an optional `as` alias. With an alias, bind the alias's
+/// final component; without one, namespace kinds bind the first
+/// component (the qualified binding root) and other kinds bind the
+/// final component.
+fn bind_selector(
+    tokens: &[Token],
+    at: &mut usize,
+    namespace: bool,
+    bindings: &mut Vec<String>,
+) -> Option<()> {
+    let parts = parse_qualified_name(tokens, at)?;
+    if tokens.get(*at).is_some_and(|t| t.word("as")) {
+        *at += 1;
+        let alias = parse_qualified_name(tokens, at)?;
+        bindings.push(alias.last()?.clone());
+        return Some(());
+    }
+    bindings.push(if namespace {
+        parts.first()?.clone()
+    } else {
+        parts.last()?.clone()
+    });
+    Some(())
+}
+
+/// Parse one selector item: a kind-qualified single selector, a
+/// kind-first group (`class (C, D)`), or a bare selector inheriting
+/// `inherited_kind` (the preceding item's kind, or `None` for the
+/// v2 default namespace kind). Returns the kind this item used.
+fn parse_item(
+    tokens: &[Token],
+    at: &mut usize,
+    inherited_kind: Option<&'static str>,
+    bindings: &mut Vec<String>,
+) -> Option<Option<&'static str>> {
+    let mut kind = inherited_kind;
+    if let Some(word) = tokens.get(*at).and_then(Token::name) {
+        if let Some(static_kind) = static_kind(word) {
+            kind = Some(static_kind);
+            *at += 1;
+        }
+    }
+    if tokens
+        .get(*at)
+        .is_some_and(|t| t.mark('(') || t.mark('[') || t.mark('{'))
+    {
+        parse_group(tokens, at, kind, bindings)?;
+        return Some(kind);
+    }
+    if tokens.get(*at).is_some_and(|t| t.mark('*')) {
+        *at += 1;
+        take_keyword(tokens, at, "as")?;
+        bindings.push(take_word(tokens, at)?.to_string());
+        return Some(kind);
+    }
+    bind_selector(tokens, at, is_namespace_kind(kind), bindings)?;
+    Some(kind)
+}
+
+/// Parse a delimited group: `(` ... `)`, `[` ... `]`, or `{` ... `}`,
+/// whose items are comma-separated selectors or nested groups.
+/// Unkinded items inherit the group's kind (kind-inside spelling)
+/// or the preceding item's kind (outer mixed list). Empty groups
+/// fail closed.
+fn parse_group(
+    tokens: &[Token],
+    at: &mut usize,
+    inherited_kind: Option<&'static str>,
+    bindings: &mut Vec<String>,
+) -> Option<()> {
+    let close = match tokens.get(*at)? {
+        token if token.mark('(') => ')',
+        token if token.mark('[') => ']',
+        token if token.mark('{') => '}',
+        _ => return None,
+    };
+    *at += 1;
+    let mut kind = inherited_kind;
+    let mut saw_item = false;
+    loop {
+        while tokens.get(*at).is_some_and(|t| t.mark(',')) {
+            *at += 1;
+        }
+        if tokens.get(*at)?.mark(close) {
+            *at += 1;
+            return saw_item.then_some(());
+        }
+        kind = parse_item(tokens, at, kind, bindings)?;
+        saw_item = true;
+    }
+}
+
+/// Parse a from-import selector list, stopping before `from` or `;`.
+fn parse_selector_list(tokens: &[Token], at: &mut usize, bindings: &mut Vec<String>) -> Option<()> {
+    if tokens
+        .get(*at)
+        .is_some_and(|t| t.mark('(') || t.mark('[') || t.mark('{'))
+    {
+        return parse_group(tokens, at, None, bindings);
+    }
+    let mut kind: Option<&'static str> = None;
+    let mut saw_item = false;
+    loop {
+        while tokens.get(*at).is_some_and(|t| t.mark(',')) {
+            *at += 1;
+        }
+        if tokens
+            .get(*at)
+            .is_none_or(|t| t.word("from") || t.mark(';'))
+        {
+            return saw_item.then_some(());
+        }
+        kind = parse_item(tokens, at, kind, bindings)?;
+        saw_item = true;
+    }
+}
+
+/// Parse a direct (no-`from`) import: a dotted path, optionally with
+/// brace trees after a dotted prefix (`std.{collections.{HashMap}}`),
+/// and an optional trailing `as` alias. Binds leaf names and aliases;
+/// `self` binds the current prefix's final component.
+fn parse_direct(tokens: &[Token], at: &mut usize, bindings: &mut Vec<String>) -> Option<()> {
+    let mut kind: Option<&'static str> = None;
+    if let Some(word) = tokens.get(*at).and_then(Token::name) {
+        if let Some(static_kind) = static_kind(word) {
+            kind = Some(static_kind);
+            *at += 1;
+        }
+    }
+    let mut prefix: Vec<String> = Vec::new();
+    loop {
+        prefix.push(take_word(tokens, at)?.to_string());
+        if tokens.get(*at)?.mark('.') && tokens.get(*at + 1)?.mark('{') {
+            *at += 2;
+            parse_brace_tree(tokens, at, &prefix, bindings)?;
+            return Some(());
+        }
+        if tokens.get(*at)?.mark('.') {
+            *at += 1;
+            continue;
+        }
+        break;
+    }
+    if tokens.get(*at).is_some_and(|t| t.word("as")) {
+        *at += 1;
+        let alias = parse_qualified_name(tokens, at)?;
+        bindings.push(alias.last()?.clone());
+        return Some(());
+    }
+    if is_namespace_kind(kind) && prefix.len() > 1 {
+        bindings.push(prefix.first()?.clone());
+    } else if kind.is_none() && prefix.len() > 1 {
+        // An unkinded dotted leaf may expose its natural and full
+        // name; bind both conservatively.
+        bindings.push(prefix.first()?.clone());
+    }
+    bindings.push(prefix.last()?.clone());
+    Some(())
+}
+
+/// Parse a `{ ... }` import tree. Each leaf is an optional kind, a
+/// name or `self`, an optional `as` alias, or a nested brace group
+/// after a dotted leaf.
+fn parse_brace_tree(
+    tokens: &[Token],
+    at: &mut usize,
+    prefix: &[String],
+    bindings: &mut Vec<String>,
+) -> Option<()> {
+    loop {
+        while tokens.get(*at).is_some_and(|t| t.mark(',')) {
+            *at += 1;
+        }
+        if tokens.get(*at)?.mark('}') {
+            *at += 1;
+            return Some(());
+        }
+        if let Some(word) = tokens.get(*at).and_then(Token::name) {
+            if static_kind(word).is_some() {
+                *at += 1;
+            }
+        }
+        let leaf = take_word(tokens, at)?.to_string();
+        if tokens.get(*at)?.mark('.') && tokens.get(*at + 1)?.mark('{') {
+            *at += 2;
+            let mut nested = prefix.to_vec();
+            nested.push(leaf);
+            parse_brace_tree(tokens, at, &nested, bindings)?;
+            continue;
+        }
+        if tokens.get(*at).is_some_and(|t| t.word("as")) {
+            *at += 1;
+            let alias = parse_qualified_name(tokens, at)?;
+            bindings.push(alias.last()?.clone());
+        } else if leaf == "self" {
+            bindings.push(prefix.last()?.clone());
+        } else {
+            bindings.push(leaf);
+        }
+    }
+}
+
+/// Parse the source after `from`: a quoted literal, a `pkg` literal,
+/// a bare dotted builtin selector (`std.time`), or an unquoted
+/// project-root path (`+src/common`).
+fn parse_source(tokens: &[Token], at: &mut usize, source: &str) -> Option<()> {
+    if tokens.get(*at).is_some_and(|t| t.word("pkg")) {
+        *at += 1;
+        package_literal(tokens.get(*at)?, source)?;
+        *at += 1;
+        return Some(());
+    }
+    if matches!(&tokens.get(*at)?.kind, Kind::Literal) {
+        *at += 1;
+        return Some(());
+    }
+    if tokens.get(*at)?.mark('+') {
+        *at += 1;
+        // Project-root path: word/mark segments until `;`.
+        while !tokens.get(*at)?.mark(';') {
+            *at += 1;
+        }
+        return Some(());
+    }
+    // Bare dotted builtin selector.
+    take_word(tokens, at)?;
+    while tokens.get(*at)?.mark('.') {
+        *at += 1;
+        take_word(tokens, at)?;
+    }
+    Some(())
 }
 
 // Returns locally exposed bindings and the token immediately after ';'.
@@ -230,7 +518,8 @@ fn parse_import(tokens: &[Token], start: usize, source: &str) -> Option<(Vec<Str
         at += 1;
         let local_name = if tokens.get(at).is_some_and(|t| t.word("as")) {
             at += 1;
-            let alias = take_word(tokens, &mut at)?;
+            let alias = parse_qualified_name(tokens, &mut at)?;
+            let alias = alias.last()?;
             if !safe_package_alias(alias) {
                 return None;
             }
@@ -246,66 +535,44 @@ fn parse_import(tokens: &[Token], start: usize, source: &str) -> Option<(Vec<Str
         at += 1;
         take_keyword(tokens, &mut at, "as")?;
         bindings.push(take_word(tokens, &mut at)?.to_string());
-    } else {
-        let kind = take_word(tokens, &mut at)?;
-        if !matches!(
-            kind,
-            "module"
-                | "actor"
-                | "class"
-                | "fnc"
-                | "interface"
-                | "contract"
-                | "trait"
-                | "struct"
-                | "type"
-                | "types"
-        ) {
-            return None;
+        parse_source_after_from(tokens, &mut at, source)?;
+        take_mark(tokens, &mut at, ';')?;
+        return Some((bindings, at));
+    }
+    // Locate a top-level `from` to split selectors from the source.
+    let mut from_at = None;
+    let mut depth: i32 = 0;
+    for (offset, token) in tokens[at..].iter().enumerate() {
+        if token.mark('(') || token.mark('[') || token.mark('{') {
+            depth += 1;
+        } else if token.mark(')') || token.mark(']') || token.mark('}') {
+            depth -= 1;
+        } else if depth == 0 && token.word("from") {
+            from_at = Some(at + offset);
+            break;
         }
-        if tokens.get(at)?.mark('*') {
+    }
+    match from_at {
+        Some(from) => {
+            parse_selector_list(tokens, &mut at, &mut bindings)?;
+            if at != from {
+                return None;
+            }
             at += 1;
-            take_keyword(tokens, &mut at, "as")?;
-            bindings.push(take_word(tokens, &mut at)?.to_string());
-        } else {
-            let close = if tokens.get(at)?.mark('{') {
-                at += 1;
-                Some('}')
-            } else if tokens.get(at)?.mark('(') {
-                at += 1;
-                Some(')')
-            } else {
-                None
-            };
-            bindings.push(take_word(tokens, &mut at)?.to_string());
-            while tokens.get(at).is_some_and(|t| t.mark(',')) {
-                at += 1;
-                bindings.push(take_word(tokens, &mut at)?.to_string());
-            }
-            if let Some(close) = close {
-                take_mark(tokens, &mut at, close)?;
-            }
-            if tokens.get(at).is_some_and(|t| t.word("as")) {
-                at += 1;
-                if bindings.len() != 1 {
-                    return None;
-                }
-                bindings = vec![take_word(tokens, &mut at)?.to_string()];
-            }
+            parse_source(tokens, &mut at, source)?;
+        }
+        None => {
+            parse_direct(tokens, &mut at, &mut bindings)?;
         }
     }
-    take_keyword(tokens, &mut at, "from")?;
-    // The package selector is a dependency kind, not a local identifier.
-    if tokens.get(at).is_some_and(|t| t.word("pkg")) {
-        at += 1;
-        package_literal(tokens.get(at)?, source)?;
-    }
-    if !matches!(&tokens.get(at)?.kind, Kind::Literal) {
-        return None;
-    }
-    at += 1;
     take_mark(tokens, &mut at, ';')?;
     Some((bindings, at))
+}
+
+/// `from` plus a source, for the `* as` compatibility form.
+fn parse_source_after_from(tokens: &[Token], at: &mut usize, source: &str) -> Option<()> {
+    take_keyword(tokens, at, "from")?;
+    parse_source(tokens, at, source)
 }
 
 struct Import {
