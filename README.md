@@ -4,6 +4,87 @@
 
 Canonical code formatter and formatting rules for AttoLang source code.
 
+There is deliberately **one format and no style configuration**. The same Rust
+library powers the CLI, so editor integrations, CI, and local development use
+identical behavior.
+
+## Return-type-first callable declarations (draft)
+
+Both `<-` and `•` introduce a named callable with its return type first.
+The following forms parse as ordinary functions, and preserve the author's
+chosen separator; `fnc` is optional at free/module scope.
+
+```atto
+int <- foo()
+begin
+  return 42;
+end.
+
+int• bar()
+begin
+  return 42;
+end.
+
+fnc int <- baz()
+begin
+  return 42;
+end;
+
+fnc int• qux()
+begin
+  return 42;
+end
+```
+
+The `begin` opener is a separate line at the declaration's indentation level;
+its body receives one two-space indentation level. `end`, `end.`, and `end;`
+are accepted closers. In a class or actor, prefer `mtd` instead of `fnc`
+for an explicit method marker: `fnc int <- read()` formats as
+`mtd int <- read()`. Bare instance methods stay bare. Free/module functions
+and `static fnc` retain their existing introducer.
+
+This is a draft syntax proposal pending compiler-backend conformance and
+exact-head CI; formatter acceptance alone is not backend implementation proof.
+
+## Canonical concrete field syntax (pre-1.0)
+
+In direct class member declarations, use `final` to seal
+the member slot and `mut` to permit mutation through a referenced value.
+Local binding declarations retain `const` / `val` / `let` and `=`.
+
+```ores
+define class Foo as
+  int counter: 5;
+  final int limit: 6;
+  final mut Map cache: new Map();
+end
+```
+
+The formatter preserves every explicit direct-class-member binding keyword
+(`val`, `let`, `const`, `final`) because each carries distinct semantics in
+the production compilers: Java parses a bare type-first field as LET, and
+LLVM gives `val` a final slot plus a mutable referent while a bare field has
+neither. Eliding `val` therefore changes a program's meaning (the LLVM
+fixture `class-val-alias-write-reject` went from rejected to accepted), and an
+uninitialized bare `String method;` is parsed by Java as a method header.
+Only bare and `final [mut]` type-first initializers canonicalize `=` to `:`;
+Java's `parseField` accepts only `=` after `val`/`let`/`const`, so those keep
+`=`. Actor state, module bindings, local bindings,
+nested declarations, malformed or conflicting qualifiers, and ambiguous
+source are not silently migrated, and unsupported named-struct declarations,
+trait signatures, and callable-local declarations are left alone.
+Formatter output alone does not prove compiler AST equivalence across backends.
+
+Uninitialized `val`, `let`, `const`, and `final` fields remain explicit.
+These spellings still require compiler validation, especially where
+constructors assign stored fields.
+
+The language's final initialization rules are compiler constraints, not
+formatter transformations. Formatting does not make an uninitialized final
+field valid, and formatter output is not proof that all backends support
+the full field contract.
+
+## Canonical style
 ## Naming migration and language authority
 
 - two spaces per indentation level, never tabs for indentation;
@@ -14,6 +95,18 @@ Canonical code formatter and formatting rules for AttoLang source code.
 - LF line endings, no trailing whitespace, one final newline;
 - at most one ordinary blank line;
 - **two blank lines between sibling executable function/routine/method declarations**;
+- in class/actor bodies, legacy `fnc name(...)` formats as `mtd name(...)`;
+  explicit `method name(...)` remains explicit, bare methods remain bare,
+  and `static fnc` is preserved; instance methods require an explicit lambda
+  to be used as callbacks;
+- executable declarations and method implementations use the slim arrow `->`,
+  except actor callables and top-level legacy `suspend fnc` declarations, which
+  use `:` because LLVM requires it there (Java accepts both);
+- ordinary free/module callables may use `fnc ... -> Type` followed by an `end`-delimited body; `::` may separate the complete return type from the body and permit compact same-line source; callable-body `as` is rejected; callable-header `do` is retired so `do select` / `do match` remain body-only syntax; new return-type-first forms instead use a separate `begin` followed by an `end` closer at either free-function or class/actor instance-method scope; other supported class methods and actor callables retain their existing brace or double-colon body syntax;
+- interface, contract, and trait callable signatures use the type-level fat arrow `=>` (Java's interface parser accepts only `=>`/`:` and LLVM requires `=>` for contracts);
+- conditionals canonically use `if ... then` / `elif ... then` / `else` / `fi`, and compact keyword-delimited conditionals are expanded so bodies and `fi` never share a line; brace-form conditionals (`if c { ... } elif d { ... } else { ... } fi`) are also accepted, keep their author's line layout, and still require `fi`, which may share a line with the closing brace (`} fi`);
+- `/* ... */` block comments nest, as in the Java and LLVM lexers;
+- lines inside an unclosed `(`/`[`, after a line ending in a binary operator, or starting with `.`/`&&`/`||`/`and`/`or` receive one continuation indent level;
 - in class/actor bodies, legacy `fnc name(...)` formats as `name(...)`;
   explicit `method name(...)` remains explicit, and `static fnc` is preserved;
   instance methods require an explicit lambda to be used as callbacks;
@@ -392,6 +485,62 @@ launcher registration and release qualification.
 
 ### Architecture requirements
 
+- explicit symlink inputs are refused, symlinked parent-directory components are
+  refused, and symlinks found during recursive walks are skipped rather than followed;
+- after the full Git preflight, every file is re-read before the first write, and
+  each target is revalidated again immediately before its own write; changed
+  contents, leaf symlink substitutions, and symlinked-parent substitutions fail closed;
+- write-safety override flags are rejected unless `--write` is active;
+- writes stage bytes in a private exclusive same-directory temporary file, copy
+  ordinary mode bits, then revalidate and rename into place; this avoids
+  truncated sources on short writes and prevents changing hard-linked siblings;
+- equivalent path spellings are processed once, and `--stdout` refuses
+  explicit leaf or ancestor symlinks.
+
+On Unix, atomic replacement also refuses files with setuid, setgid or sticky
+permission bits or those whose owner/group cannot be preserved by staging.
+On Linux, atomic `--write` now **refuses** a target when it has extended
+attributes (including POSIX ACL xattrs) or when attribute inspection fails;
+this is a fail-closed safeguard, **not** metadata preservation. On other
+platforms, `--write` fails closed until metadata handling is validated.
+Files are checked before any write and rechecked just before their rename.
+All CLI source reads, including stdin, are bounded to **16 MiB** so
+a growing file or an unbounded stream cannot exhaust memory. The formatted
+output is subject to the same limit, preventing `--write` from producing
+a source that the formatter would subsequently refuse to read. Oversized
+inputs or outputs are rejected before any file in the write set is changed.
+
+Linux source reads now open the parent directory one component at a time
+without following ancestor symlinks, then open the regular-file leaf through
+the pinned parent descriptor. Staging filenames have a fixed short prefix,
+so long valid source filenames do not exceed filesystem basename limits.
+On Linux, source-file reads use no-follow, nonblocking opens and verify
+the opened file is regular before consuming content. This avoids blocking on
+a FIFO/device substituted during a pathname race. The metadata inspector
+uses the same nonblocking protection; symlink leaf substitutions are refused.
+
+On Linux, a directory descriptor is opened component by component without
+following symlinks. Exclusive staging, final source inspection, rename and
+failed-stage cleanup use descriptor-relative operations. The parent inode
+is checked before staging and rename, and the containing directory is
+synchronized after replacement. Temporary-file extended attributes, including
+inherited ACLs, are checked both before writing contents and before rename.
+An advisory nonblocking parent-directory lock prevents cooperating Oresfmt
+processes from rewriting the same directory at once; **unrelated programs
+need not respect this lock**. On recoverable failures before rename, cleanup
+only removes a staging entry whose inode still matches the formatter's
+original temporary file; a substituted entry is left untouched. After a
+successful rename, a directory-sync failure reports the already-committed
+replacement and never attempts cleanup of the former staging basename.
+Inode verification and unlink remain separate filesystem operations, so
+hostile concurrent substitution is not fully prevented.
+
+These measures reduce pathname redirection, but do not make a multi-file
+transaction: a hostile process can still move a pinned directory or replace
+the leaf between the final check and rename. A crash may leave a staging file,
+and crash durability depends on the filesystem. This is not a hostile-filesystem
+sandbox; only use `--write` on reviewed trusted local worktrees.
+CI/source repository integration must use `--stdout` or `--check`.
 - All user-facing executables must be written in Rust.
 - Use flags-2-env for command-line argument parsing.
 - Maintain a versioned .cli-flags.toml.

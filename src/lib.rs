@@ -8,6 +8,7 @@ use std::fmt;
 
 #[cfg(target_arch = "wasm32")]
 mod browser_wasm;
+mod exception_bang;
 mod inline_blocks;
 mod pipe_template_guard;
 mod keyword_blocks;
@@ -811,6 +812,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     let normalized = select::normalize(&normalized)?;
     let normalized = inline_blocks::normalize(&normalized);
     let normalized = keyword_blocks::normalize(&normalized);
+    let normalized = exception_bang::canonicalize(&normalized);
     let mut out: Vec<String> = Vec::new();
     let mut indent = 0usize;
     let mut block_comment_indent_shift = 0isize;
@@ -1214,7 +1216,8 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
         let end_delimited_callable = end_delimited_callable_allowed(&define_stack, &brace_stack)
             && (is_end_delimited_callable_header(structural, direct_instance_member)
                 || multiline_end_delimited_callable);
-        let callable_body = is_callable_body_header(structural, signature_context)
+        let callable_body = (!type_first_callable_header
+                && is_callable_body_header(structural, signature_context))
             || end_delimited_callable
             || (closes_multiline_callable && structural.contains('{'));
         let callable_signature = is_callable_signature(structural, signature_context)
@@ -1328,7 +1331,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                     && !structural.contains('.')));
         let desired_blanks = if out.is_empty() || is_closer_line(structural) {
             0
-        } else if (callable_body || annotation_line || starts_multiline_callable_header)
+        } else if (callable_body || type_first_callable_header || annotation_line || starts_multiline_callable_header)
             && matches!(prev_event, PrevEvent::CallableEnd(i) if i == current_indent)
         {
             // Members of a named container remain adjacent unless the author
@@ -2609,7 +2612,14 @@ fn insert_contextual_mtd(line: &str, initial: LexState) -> String {
     }
     let suffix = line[words[index].end..].trim_start();
     if !suffix.starts_with('(') && !generic_method_parameter_list(suffix) {
-        return line.to_string();
+        // The optional migration must recognize Type <- name(...) and
+        // Type• name(...) too. Existing explicit mtd/method introducers
+        // are not themselves type names; never double-prefix them.
+        if !is_return_first_callable_header(line, true)
+            || matches!(word(index), "mtd" | "method")
+        {
+            return line.to_string();
+        }
     }
     // A default parameter may contain '='; don't mistake that for an
     // assignment outside a method. The direct class/actor scope, plain
@@ -2920,30 +2930,51 @@ fn is_type_first_callable_header(line: &str, initial: LexState) -> bool {
     let mut state = initial;
     let visible: String = scan_visible(line, &mut state).into_iter().collect();
     let source = visible.trim();
-    if !source.ends_with(')')
-        || source.contains('{')
-        || source.contains(';')
-        || source.contains('=')
-        || source.starts_with("return ")
+    if source.contains(';') || source.starts_with("return ") {
+        return false;
+    }
+    // A trailing effect clause (e.g. `throws Error`, `raises(Error)`) may
+    // follow the parameter list; braces are only allowed as a balanced
+    // structural/record return type before the delimiter.
+    let Some(close) = source.rfind(')') else {
+        return false;
+    };
+    let suffix = source[close + 1..].trim();
+    if !suffix.is_empty()
+        && (suffix.contains(['{', '}', ';', '='])
+            || !suffix
+                .split_whitespace()
+                .all(|word| word.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '<' | '>' | '[' | ']' | ',' | '(' | ')'))))
     {
         return false;
     }
-    let Some(open) = source.rfind('(') else {
-        return false;
-    };
-    if open == 0 || !source[open..].ends_with(')') {
+    let head = &source[..=close];
+    if head.chars().filter(|&c| c == '{').count() != head.chars().filter(|&c| c == '}').count() {
         return false;
     }
-    let prefix = source[..open].trim_end();
-    let delim = if let Some(i) = prefix.find('•') {
+    let delim = if let Some(i) = head.find('•') {
         (i, "•")
-    } else if let Some(i) = prefix.find("<-") {
+    } else if let Some(i) = head.find("<-") {
         (i, "<-")
     } else {
         return false;
     };
+    // The parameter list opens at the first '(' after the delimiter; a
+    // trailing effect clause such as `raises(Error)` has its own parens.
+    let Some(open) = head[delim.0 + delim.1.len()..].find('(').map(|i| i + delim.0 + delim.1.len()) else {
+        return false;
+    };
+    if open == 0 {
+        return false;
+    }
+    let prefix = source[..open].trim_end();
+    if prefix.contains('=') {
+        return false;
+    }
     let result_type = prefix[..delim.0].trim();
     let function_name = prefix[delim.0 + delim.1.len()..].trim();
+    // A generic callable name carries a `<...>` suffix after the identifier.
+    let function_name = function_name.split('<').next().unwrap_or("").trim();
     if result_type.is_empty()
         || function_name.is_empty()
         || !function_name
@@ -3000,7 +3031,7 @@ fn canonicalize_type_first_instance_method(line: &str, initial: LexState) -> Str
 }
 
 // Legacy "fnc name(...)" inside a class or actor is an instance method,
-// not a static, reifiable function. Drop only that declaration marker.
+// not a static, reifiable function. Canonicalize its introducer to mtd.
 // In particular never touch static fnc, comments, strings or nested callables.
 // Diagnose only a contextual obsolete introducer, not an identifier named
 // method(), a type field, a comment or a nested callable.
@@ -4210,6 +4241,113 @@ fn canonicalize_initialize_header(
         return Ok(format!("{canonical} ::"));
     }
     Ok(canonical)
+}
+
+/// Return-type-first callables use a standalone begin/end block rather than
+/// the legacy arrow/:: header. Restrict recognition to a complete header;
+/// expressions, assignment/field declarations and quoted punctuation must not
+/// open a formatting frame.
+fn is_return_first_callable_header(structural: &str, instance_member: bool) -> bool {
+    let line = structural.trim();
+    if line.is_empty() || line.ends_with(';')
+        || contains_word(line, "abstract")
+        || contains_word(line, "actor") || contains_word(line, "isoactor")
+        || starts_word(line, "return") || starts_word(line, "const")
+        || starts_word(line, "let") || starts_word(line, "val")
+        || starts_word(line, "define")
+    {
+        return false;
+    }
+    let Some((at, len)) = line.find("<-").map(|index| (index, 2usize))
+        .or_else(|| line.find('•').map(|index| (index, '•'.len_utf8())))
+    else {
+        return false;
+    };
+    let prefix = line[..at].trim();
+    let after = line[at + len..].trim();
+    // Braces inside a structural/record return type are NOT executable body
+    // delimiters. They must be balanced entirely before the marker.
+    if prefix.chars().filter(|&ch| ch == '{').count()
+        != prefix.chars().filter(|&ch| ch == '}').count()
+        || after.contains('{')
+        || after.contains('}')
+    {
+        return false;
+    }
+    // Find the callable parameter list after the optional generic name,
+    // not an inner function-type generic default. Checked effect clauses
+    // may follow the closing ')', e.g. 'throws Error'.
+    let mut angle = 0usize;
+    let mut open = None;
+    for (offset, ch) in after.char_indices() {
+        match ch {
+            '<' => angle += 1,
+            '>' if angle > 0 => angle -= 1,
+            '(' if angle == 0 => {
+                open = Some(offset);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some(open) = open else {
+        return false;
+    };
+    let name = after[..open].trim();
+    let plain_name = if let Some((plain, generics)) = name.split_once('<') {
+        if !generics.ends_with('>') || generics.len() <= 1 {
+            return false;
+        }
+        plain.trim()
+    } else {
+        name
+    };
+    if plain_name.is_empty() || !plain_name.chars().all(is_ident_char)
+        || !plain_name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+    {
+        return false;
+    }
+    let mut depth = 1usize;
+    let mut close = None;
+    for (offset, ch) in after[open + 1..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + 1 + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return false;
+    };
+    let tail = after[close + 1..].trim();
+    if !tail.is_empty()
+        && !["throws", "raises", "panics"]
+            .iter()
+            .any(|effect| starts_word(tail, effect) && tail.len() > effect.len())
+    {
+        return false;
+    }
+    let words: Vec<&str> = prefix.split_whitespace().collect();
+    if words.is_empty() || words.iter().any(|word| {
+        matches!(*word, "return" | "if" | "for" | "while" | "match"
+            | "switch" | "select" | "else" | "begin")
+    }) {
+        return false;
+    }
+    if !instance_member && words.iter().any(|word| matches!(*word, "mtd" | "method")) {
+        return false;
+    }
+    let type_words: Vec<&str> = words.iter().copied().filter(|word| !matches!(*word,
+        "fnc" | "mtd" | "method" | "static" | "pub" | "private" | "async" | "suspend"
+        | "suspends" | "structural" | "critical")).collect();
+    !type_words.is_empty() && type_words[0].chars().next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
 }
 
 fn is_end_delimited_callable_header(structural: &str, instance_member: bool) -> bool {

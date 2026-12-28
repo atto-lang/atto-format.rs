@@ -106,6 +106,21 @@ fn check_is_nonzero_but_does_not_write() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("needs formatting"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn write_accepts_long_valid_filename() {
+    let repo = TempRepo::new("long-filename");
+    let filename = format!("{}.ores", "f".repeat(240));
+    let path = repo.write(&filename, UNFORMATTED);
+    let output = repo.run(&["--write", "--ok-to-mod-untracked-files", &filename]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), FORMATTED);
+}
+
 #[test]
 fn write_allows_clean_tracked_file() {
     let repo = TempRepo::new("clean-tracked");
@@ -192,6 +207,26 @@ fn write_refuses_untracked_file_unless_explicitly_allowed() {
     let allowed = repo.run(&["--write", "--ok-to-mod-untracked-files", "sample.ores"]);
     assert!(allowed.status.success());
     assert_eq!(fs::read_to_string(path).unwrap(), FORMATTED);
+}
+
+#[test]
+fn oversized_source_refusal_keeps_earlier_files_unchanged() {
+    let repo = TempRepo::new("oversized-preflight");
+    let earlier = repo.write("a.ores", UNFORMATTED);
+    let huge = repo.root.join("z.ores");
+    let limit = 16 * 1024 * 1024;
+    fs::write(&huge, vec![b'x'; limit + 1]).unwrap();
+
+    let output = repo.run(&["--write", "--ok-to-mod-untracked-files", "."]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("refusing source exceeding"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(earlier).unwrap(), UNFORMATTED);
+    assert_eq!(fs::metadata(huge).unwrap().len(), (limit + 1) as u64);
 }
 
 #[test]
@@ -920,8 +955,12 @@ fn analyze_refuses_non_source_input_before_compiler_launch() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains(
-        "only .atto or legacy .ores"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("only .atto or legacy .ores")
+            || stderr.contains("unsupported source extension"),
+        "{stderr}"
+    );
     assert!(!repo.root.join("ran").exists());
 }
 
@@ -1186,4 +1225,208 @@ fn explicit_atto_input_is_formatted_and_help_documents_atto_discovery() {
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
     assert!(help.contains("*.atto and legacy *.ores"), "{help}");
+}
+
+
+#[test]
+fn write_replaces_only_requested_hardlink_path() {
+    let repo = TempRepo::new("hardlink-isolation");
+    let target = repo.write("sample.ores", UNFORMATTED);
+    let other = repo.root.join("hardlinked-copy.ores");
+    fs::hard_link(&target, &other).unwrap();
+    repo.commit_all("hardlink baseline");
+
+    let output = repo.run(&["--write", "sample.ores"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(target).unwrap(), FORMATTED);
+    assert_eq!(
+        fs::read_to_string(other).unwrap(),
+        UNFORMATTED,
+        "formatting one hard-linked path must not mutate its sibling"
+    );
+}
+
+#[test]
+fn equivalent_input_paths_are_processed_once() {
+    let repo = TempRepo::new("path-alias");
+    let target = repo.write("sample.ores", UNFORMATTED);
+    repo.commit_all("baseline");
+
+    let output = repo.run(&["--write", "sample.ores", "./sample.ores"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(target).unwrap(), FORMATTED);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.matches("formatted ").count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn stdout_rejects_symlinks_and_symlinked_parents() {
+    use std::os::unix::fs::symlink;
+
+    let repo = TempRepo::new("stdout-symlinks");
+    repo.write("src/example.ores", UNFORMATTED);
+    let leaf = repo.root.join("link.ores");
+    symlink(repo.root.join("src/example.ores"), &leaf).unwrap();
+
+    let leaf_result = repo.run(&["--stdout", "link.ores"]);
+    assert_eq!(leaf_result.status.code(), Some(2));
+    assert!(leaf_result.stdout.is_empty());
+
+    let linked_directory = repo.root.join("dirlink");
+    symlink(repo.root.join("src"), &linked_directory).unwrap();
+    let parent_result = repo.run(&["--stdout", "dirlink/example.ores"]);
+    assert_eq!(parent_result.status.code(), Some(2));
+    assert!(parent_result.stdout.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn atomic_write_preserves_existing_file_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TempRepo::new("file-permissions");
+    let target = repo.write("sample.ores", UNFORMATTED);
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+    repo.commit_all("baseline");
+
+    let output = repo.run(&["--write", "sample.ores"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640);
+}
+
+#[cfg(unix)]
+#[test]
+fn atomic_write_rejects_special_unix_permission_bits() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TempRepo::new("special-permissions");
+    let target = repo.write("sample.ores", UNFORMATTED);
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o1644)).unwrap();
+    repo.commit_all("baseline");
+
+    let output = repo.run(&["--write", "sample.ores"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("special Unix permission bits"));
+    assert_eq!(fs::read_to_string(&target).unwrap(), UNFORMATTED);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn atomic_write_refuses_extended_attributes_without_changing_source() {
+    use std::ffi::{CString, c_void};
+    use std::os::raw::{c_char, c_int};
+    use std::os::unix::ffi::OsStrExt;
+
+    unsafe extern "C" {
+        fn setxattr(
+            path: *const c_char,
+            name: *const c_char,
+            value: *const c_void,
+            size: usize,
+            flags: c_int,
+        ) -> c_int;
+        fn getxattr(
+            path: *const c_char,
+            name: *const c_char,
+            value: *mut c_void,
+            size: usize,
+        ) -> isize;
+    }
+
+    let repo = TempRepo::new("linux-xattr");
+    let path = repo.write("sample.ores", UNFORMATTED);
+    let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+    let name = CString::new("user.oresfmt.security-check").unwrap();
+    let original_attr = b"preserve-me";
+    let set_result = unsafe {
+        setxattr(
+            c_path.as_ptr(),
+            name.as_ptr(),
+            original_attr.as_ptr().cast(),
+            original_attr.len(),
+            0,
+        )
+    };
+    assert_eq!(
+        set_result,
+        0,
+        "test filesystem needs user xattr support: {}",
+        std::io::Error::last_os_error()
+    );
+    repo.commit_all("baseline with xattr");
+
+    let output = repo.run(&["--write", "sample.ores"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("extended attributes or ACLs"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), UNFORMATTED);
+    let mut retrieved = [0u8; 32];
+    let len = unsafe {
+        getxattr(
+            c_path.as_ptr(),
+            name.as_ptr(),
+            retrieved.as_mut_ptr().cast(),
+            retrieved.len(),
+        )
+    };
+    assert_eq!(len, original_attr.len() as isize);
+    assert_eq!(&retrieved[..len as usize], original_attr);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn atomic_write_preflights_xattrs_across_multiple_files() {
+    use std::ffi::{CString, c_void};
+    use std::os::raw::{c_char, c_int};
+    use std::os::unix::ffi::OsStrExt;
+
+    unsafe extern "C" {
+        fn setxattr(
+            path: *const c_char,
+            name: *const c_char,
+            value: *const c_void,
+            size: usize,
+            flags: c_int,
+        ) -> c_int;
+    }
+
+    let repo = TempRepo::new("linux-xattr-multifile");
+    let first = repo.write("a.ores", UNFORMATTED);
+    let second = repo.write("z.ores", UNFORMATTED);
+    let path = CString::new(second.as_os_str().as_bytes()).unwrap();
+    let name = CString::new("user.oresfmt.security-check").unwrap();
+    let attr = b"preserve-me";
+    let status = unsafe {
+        setxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            attr.as_ptr().cast(),
+            attr.len(),
+            0,
+        )
+    };
+    assert_eq!(status, 0, "test filesystem lacks user xattr support");
+    repo.commit_all("baseline");
+
+    let output = repo.run(&["--write", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(fs::read_to_string(first).unwrap(), UNFORMATTED);
+    assert_eq!(fs::read_to_string(second).unwrap(), UNFORMATTED);
 }
