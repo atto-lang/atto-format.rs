@@ -753,7 +753,7 @@ fn reject_compact_bang_keywords(source: &str) -> Result<(), FormatError> {
         for span in visible_word_spans(line, lex) {
             let word = &line[span.start..span.end];
             if !matches!(word, "trap" | "throw" | "raise" | "panic" | "copy" | "take" | "move"
-                | "borrow" | "share" | "pin" | "drop" | "pipe" | "rpipe" | "stop" | "expand")
+                | "borrow" | "share" | "pin" | "drop" | "pipe" | "rpipe" | "stop" | "expand" | "regex")
                 || line[..span.start].ends_with('#') {
                 continue;
             }
