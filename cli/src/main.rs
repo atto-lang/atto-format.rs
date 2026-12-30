@@ -408,6 +408,30 @@ fn revalidate_write_target(path: &Path, original: &str) -> Result<(), Box<dyn st
         }
     }
 
+    // Atomic replacement copies mode bits only. Check metadata both during
+    // whole-batch preflight and immediately before each individual write.
+    #[cfg(target_os = "linux")]
+    {
+        use std::ffi::{c_char, CString};
+        use std::os::unix::ffi::OsStrExt;
+        unsafe extern "C" {
+            fn llistxattr(path: *const c_char, list: *mut c_char, size: usize) -> isize;
+        }
+        let name = CString::new(path.as_os_str().as_bytes())?;
+        // SAFETY: name lives through the call. A zero-size query writes no data.
+        let size = unsafe { llistxattr(name.as_ptr(), std::ptr::null_mut(), 0) };
+        if size < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        if size > 0 {
+            return Err(format!(
+                "refusing to replace file with extended attributes or ACLs: {}",
+                path.display()
+            )
+            .into());
+        }
+    }
+
     let current = fs::read_to_string(path)?;
     if current.as_bytes() != original.as_bytes() {
         return Err(format!(
