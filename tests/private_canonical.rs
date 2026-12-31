@@ -104,7 +104,7 @@ fn strips_private_from_functions_and_actor_callables() {
         ),
         (
             "private async fnc load(): void {\n}\n",
-            "async fnc load() -> void {\n}\n",
+            "susp fnc load() -> void {\n}\n",
         ),
         (
             "private routine stop(): void {\n}\n",
@@ -161,7 +161,7 @@ end
         "  get_secret() -> int {",
         "  private mtd explicit() -> int {",
         "  legacy() -> int {",
-        "  async modified() -> int {",
+        "  susp modified() -> int {",
         "  private abstract required() => int;",
         "  [Symbol.iterator]() -> Array<int> {",
         "  pub get_label() -> String {",
@@ -359,8 +359,8 @@ abstract private required() => int;
 end
 "#;
     let got = format_source(source).unwrap();
-    assert!(got.contains("  async load() -> int {"), "{got}");
-    assert!(got.contains("  async flush() -> int {"), "{got}");
+    assert!(got.contains("  susp load() -> int {"), "{got}");
+    assert!(got.contains("  susp flush() -> int {"), "{got}");
     assert!(got.contains("  abstract private required() => int;"), "{got}");
     assert_eq!(format_source(&got).unwrap(), got);
 }
