@@ -1008,6 +1008,11 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                 in_declaration_scope(&define_stack, &brace_stack),
             );
         }
+        if !generator_header && in_declaration_scope(&define_stack, &brace_stack) {
+            if let Some(preferred) = prefer_susp(&content, lex, method_spelling_member) {
+                content = preferred;
+            }
+        }
 
         if keyword_stack.is_empty()
             && in_direct_storage_container(&define_stack, &brace_stack)
@@ -2746,6 +2751,58 @@ fn canonicalize_negative_suspension_header(line: &str, words: &[WordSpan]) -> Op
     Some(out)
 }
 
+/// `async` is an alias of `susp` (atto-spec decision 2026-12-31), and `susp` is
+/// the preferred spelling. Rewrites the modifier only in a callable header, and
+/// leaves two suspension markers alone so the compiler can report them.
+/// Generator headers are preserved verbatim by the caller.
+fn prefer_susp(line: &str, initial: LexState, instance_member: bool) -> Option<String> {
+    let words = visible_word_spans(line, initial);
+    let word = |span: &WordSpan| &line[span.start..span.end];
+    let is_kind = |word: &str| matches!(word, "fnc" | "routine" | "mtd");
+    let prefix_len = words
+        .iter()
+        .take_while(|span| {
+            is_kind(word(span))
+                || matches!(
+                    word(span),
+                    "define" | "pub" | "private" | "static" | "async" | "suspend" | "suspends"
+                        | "susp" | "⧖" | "∂" | "nlex" | "pure" | "trap" | "structural"
+                        | "abstract" | "critical" | "quantum" | "shared" | "untrusted"
+                        | "actor" | "isoactor"
+                )
+        })
+        .count();
+    let prefix = &words[..prefix_len];
+    let mut markers = prefix.iter().filter(|span| {
+        matches!(word(span), "async" | "suspend" | "suspends" | "susp" | "⧖" | "∂")
+    });
+    let marker = markers.next().filter(|span| word(span) == "async")?;
+    if markers.next().is_some() || !line[..words[0].start].trim().is_empty() {
+        return None;
+    }
+    // `async(...)` declares a callable named async.
+    let tail = &line[marker.end..];
+    let next = tail.trim_start().chars().next()?;
+    if tail.starts_with(|c: char| !c.is_whitespace())
+        || !(next.is_alphabetic() || matches!(next, '_' | '['))
+    {
+        return None;
+    }
+    let bare_method = || {
+        next == '['
+            || words.get(prefix_len).is_some_and(|name| {
+                let after = line[name.end..].trim_start();
+                after.starts_with('(') || generic_method_parameter_list(after)
+            })
+    };
+    if !prefix.iter().any(|span| is_kind(word(span))) && !(instance_member && bare_method()) {
+        return None;
+    }
+    let mut out = line.to_owned();
+    out.replace_range(marker.start..marker.end, "susp");
+    Some(out)
+}
+
 fn canonicalize_declaration_line(
     line: &str,
     initial: LexState,
@@ -3505,7 +3562,7 @@ fn canonicalize_callable_declaration(line: &str, words: &[WordSpan]) -> Option<S
     // A contextual modifier immediately followed by the parameter list is
     // the callable name, not another declaration modifier.
     for (index, span) in prefix.iter().enumerate() {
-        if &line[span.start..span.end] == "generator"
+        if matches!(&line[span.start..span.end], "generator" | "async")
             && prefix[..index]
                 .iter()
                 .any(|part| matches!(&line[part.start..part.end], "fnc" | "routine"))
@@ -6544,15 +6601,15 @@ define contract pub Contract {
         assert!(got.contains("define pub class X as {"));
         assert!(got.contains("define pub class Y as"));
         assert!(got.contains("define pub abstract class Z as {"));
-        assert!(got.contains("pub async fnc foo() {"));
-        assert!(got.contains("pub async nlex pure fnc bar() {"));
-        assert!(got.contains("pub async nlex pure fnc baz() {"));
+        assert!(got.contains("pub susp fnc foo() {"));
+        assert!(got.contains("pub susp nlex pure fnc bar() {"));
+        assert!(got.contains("pub susp nlex pure fnc baz() {"));
         assert!(got.contains("pub static structural fnc helper() {"));
         assert!(got.contains("pub quantum static fnc qsolve() {"));
         assert!(got.contains("structural fnc signature() => String;"));
-        assert!(got.contains("pub async untrusted actor fnc worker() {"));
-        assert!(got.contains("pub async untrusted actor fnc worker_after_fnc() {"));
-        assert!(got.contains("pub async shared actor routine worker_routine_after_kind() {"));
+        assert!(got.contains("pub susp untrusted actor fnc worker() {"));
+        assert!(got.contains("pub susp untrusted actor fnc worker_after_fnc() {"));
+        assert!(got.contains("pub susp shared actor routine worker_routine_after_kind() {"));
         assert!(got.contains("pub shared actor Account {"));
         assert!(got.contains("define pub interface Api {"));
         assert!(got.contains("define pub contract Contract {"));
@@ -6641,7 +6698,7 @@ define contract BraceContract {
         for order in permutations(&["pub", "async", "nlex", "fnc"]) {
             let source = format!("{} work() {{\n}}\n", order.join(" "));
             let got = format_source(&source).unwrap();
-            assert_eq!(got, "pub async nlex fnc work() {\n}\n");
+            assert_eq!(got, "pub susp nlex fnc work() {\n}\n");
         }
 
         for order in permutations(&["pub", "quantum", "fnc"]) {
@@ -6668,7 +6725,7 @@ define contract BraceContract {
             actor_cases += 1;
             let source = format!("{} worker() {{\n}}\n", order.join(" "));
             let got = format_source(&source).unwrap();
-            assert_eq!(got, "pub async untrusted actor fnc worker() {\n}\n");
+            assert_eq!(got, "pub susp untrusted actor fnc worker() {\n}\n");
         }
         assert_eq!(actor_cases, 120);
 
@@ -6679,7 +6736,7 @@ define contract BraceContract {
             let got = format_source(&source).unwrap();
             assert_eq!(
                 got,
-                "pub async shared actor routine worker_routine() {\n}\n"
+                "pub susp shared actor routine worker_routine() {\n}\n"
             );
         }
         assert_eq!(actor_routine_cases, 120);
@@ -6689,7 +6746,7 @@ define contract BraceContract {
             isoactor_cases += 1;
             let source = format!("{} private_worker() {{\n}}\n", order.join(" "));
             let got = format_source(&source).unwrap();
-            assert_eq!(got, "pub async isoactor fnc private_worker() {\n}\n");
+            assert_eq!(got, "pub susp isoactor fnc private_worker() {\n}\n");
         }
         assert_eq!(isoactor_cases, 24);
     }

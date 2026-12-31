@@ -984,7 +984,7 @@ fn select_migration_handles_inline_legacy_arms_nested_expressions_and_empty_arms
 #[test]
 fn streaming_channel_writes_format_in_for_and_for_await_loops() {
     let source = "pub async routine pump() -> void {\n\tfor const value of [1, 2, 3] do\n\t\twritech output, value;\n\tdone\n\tfor await const value of values() {\n\t\tawait nb writech output, value;\n\t}\n}\n";
-    let expected = "pub async routine pump() -> void {\n  for const value of [1, 2, 3] do\n    writech output, value;\n  done\n  for await const value of values() {\n    await nb writech output, value;\n  }\n}\n";
+    let expected = "pub susp routine pump() -> void {\n  for const value of [1, 2, 3] do\n    writech output, value;\n  done\n  for await const value of values() {\n    await nb writech output, value;\n  }\n}\n";
     let formatted = format_source(source).unwrap();
     assert_eq!(formatted, expected);
     assert!(is_formatted(&formatted).unwrap());
@@ -1335,7 +1335,7 @@ end
     let once = format_source(src).unwrap();
     assert!(once.contains("  pub legacy() -> int {"), "{once}");
     assert!(once.contains("  pub suspend deferred() -> int {"), "{once}");
-    assert!(once.contains("  pub async compute() -> int {"), "{once}");
+    assert!(once.contains("  pub susp compute() -> int {"), "{once}");
     assert!(
         once.contains("  pub static fnc reusable() -> int {"),
         "{once}"
