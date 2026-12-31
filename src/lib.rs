@@ -16,9 +16,12 @@ mod inequality;
 mod keyword_blocks;
 mod match_switch;
 mod select;
+mod suspension_spelling;
 mod unused_imports;
 mod record_key_quotes;
 mod bare_invocation_guard;
+
+pub use suspension_spelling::SuspensionWord;
 
 const INDENT: &str = "  ";
 
@@ -735,13 +738,27 @@ fn expand_compact_end_delimited_callables(source: &str) -> Result<String, Format
 /// It does not reorder unrelated declarations or unknown grammar whose meaning depends on
 /// the compiler's evolving syntax.
 pub fn format_source(source: &str) -> Result<String, FormatError> {
-    format_source_impl(source, false)
+    format_source_with(source, FormatOptions::default())
 }
 
 /// Explicit migration output: add the optional contextual `mtd` introducer
 /// to immediate instance methods. Normal formatting remains style-neutral.
 pub fn format_source_with_mtd(source: &str) -> Result<String, FormatError> {
-    format_source_impl(source, true)
+    format_source_with(source, FormatOptions { insert_mtd: true, ..FormatOptions::default() })
+}
+
+/// The few choices the formatter leaves to its caller.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FormatOptions {
+    /// Add `mtd` to immediate instance methods.
+    pub insert_mtd: bool,
+    /// What a rewritten `async fnc` becomes. Existing `suspends`, `susp` and
+    /// `∂` are never changed into one another.
+    pub suspension: SuspensionWord,
+}
+
+pub fn format_source_with(source: &str, options: FormatOptions) -> Result<String, FormatError> {
+    format_source_impl(source, options)
 }
 
 // Validate original code before any normalizer can repair invalid syntax.
@@ -807,7 +824,8 @@ fn normalize_bang_keywords(source: &str) -> Result<String, FormatError> {
     Ok(out)
 }
 
-fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatError> {
+fn format_source_impl(source: &str, options: FormatOptions) -> Result<String, FormatError> {
+    let insert_mtd = options.insert_mtd;
     pipe_template_guard::reject(source)?;
     let normalized_bangs = normalize_bang_keywords(source)?;
     let source = normalized_bangs.as_str();
@@ -832,6 +850,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     let normalized = canonicalize_typeof_queries(&normalized)?;
     let normalized = inequality::canonicalize_neq_alias(&normalized);
     let normalized = primitive_equality::canonicalize(&normalized);
+    let normalized = suspension_spelling::canonicalize(&normalized, options.suspension);
     let normalized = canonicalize_hash_symbol_quotes(&normalized);
     let normalized = record_key_quotes::normalize(&normalized);
     // Legacy/hand-formatted explicit callable headers may already split their
@@ -6544,9 +6563,9 @@ define contract pub Contract {
         assert!(got.contains("define pub class X as {"));
         assert!(got.contains("define pub class Y as"));
         assert!(got.contains("define pub abstract class Z as {"));
-        assert!(got.contains("pub async fnc foo() {"));
-        assert!(got.contains("pub async nlex pure fnc bar() {"));
-        assert!(got.contains("pub async nlex pure fnc baz() {"));
+        assert!(got.contains("pub suspends fnc foo() {"));
+        assert!(got.contains("pub suspends nlex pure fnc bar() {"));
+        assert!(got.contains("pub suspends nlex pure fnc baz() {"));
         assert!(got.contains("pub static structural fnc helper() {"));
         assert!(got.contains("pub quantum static fnc qsolve() {"));
         assert!(got.contains("structural fnc signature() => String;"));
@@ -6641,7 +6660,7 @@ define contract BraceContract {
         for order in permutations(&["pub", "async", "nlex", "fnc"]) {
             let source = format!("{} work() {{\n}}\n", order.join(" "));
             let got = format_source(&source).unwrap();
-            assert_eq!(got, "pub async nlex fnc work() {\n}\n");
+            assert_eq!(got, "pub suspends nlex fnc work() {\n}\n");
         }
 
         for order in permutations(&["pub", "quantum", "fnc"]) {

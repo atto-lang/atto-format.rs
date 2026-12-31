@@ -114,6 +114,7 @@ the full field contract.
 - interface/trait callable signatures use the type-level fat arrow `=>`;
 - conditionals canonically use `if ... then` / `elif ... then` / `else` / `fi`, and compact keyword-delimited conditionals are expanded so bodies and `fi` never share a line;
 - complete single-line `return` statements receive an explicit trailing semicolon, including bare `return;`; the formatter fails closed rather than inserting a semicolon when a return may continue as a multiline `match`, `select`, cast/member chain, or other continuation;
+- `async fnc` becomes `suspends fnc`, or `susp` / `∂` with `--suspension=WORD`: they declare the same function. Existing `suspends`, `susp` and `∂` stay as written, and `async` stays on generators, where it means `AsyncIterator`;
 - declaration modifiers are accepted in compatibility order but rewritten to one canonical order:
   - classes: `[define] [pub] [abstract] class Name ... as`;
   - interfaces/contracts/traits/structs/types: `[define] [pub] interface|contract|trait|struct|type Name ...`;

@@ -104,7 +104,7 @@ fn strips_private_from_functions_and_actor_callables() {
         ),
         (
             "private async fnc load(): void {\n}\n",
-            "async fnc load() -> void {\n}\n",
+            "suspends fnc load() -> void {\n}\n",
         ),
         (
             "private routine stop(): void {\n}\n",
