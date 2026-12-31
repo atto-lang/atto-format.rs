@@ -364,6 +364,27 @@ See [the November 11–16 merged-PR audit](docs/RECENT_MERGE_FORMATTER_AUDIT_202
 for upstream PRs, the identical Java `^^` source fixture and the additional
 regression gates.
 
+## Equality on primitives
+
+`eq` compares values. `==` compares identity on objects, and compares values on
+primitives because a primitive has no identity. The formatter therefore writes
+`eq` for `==` and `neq` for `!=` when the comparison is known to be primitive,
+and keeps the operator everywhere else:
+
+| Source | Formatted | Why |
+| --- | --- | --- |
+| `items.size == 0` | `items.size eq 0` | A number or Boolean literal |
+| `a != b` with `int a, int b` | `a neq b` | Declared primitive |
+| `self.id == other.id` with field `int id` | `self.id eq other.id` | Declared primitive field |
+| `a == b` with `User a, User b` | unchanged | Identity |
+| `name == ""`, `left() == right()` | unchanged | Not known to be primitive |
+
+One known operand is enough, because comparing a primitive with an object is a
+type error. The formatter has no type checker, so it uses only declarations in
+the same file and ignores a name that a pattern, lambda, import or untyped
+binding might also introduce. Strings are never rewritten. The operators have
+the same precedence, so no parentheses are added.
+
 ## Directional continuous pipelines and functional application
 
 The formatter preserves four separate operators, with no implicit reversal,

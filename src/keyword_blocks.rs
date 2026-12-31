@@ -475,6 +475,8 @@ fn return_expression_is_multiline(tokens: &[Token<'_>], next: &str) -> bool {
                     | "do"
                     | "and"
                     | "or"
+                    | "eq"
+                    | "neq"
             )
         )
         || [".", "?.", "(", "[", "+", "-", "*", "/", "&&", "||", "^^", "|>", "<|", "<<", ">>"]
@@ -671,7 +673,7 @@ fn terminate_simple_returns(source: &str) -> String {
             && !code.ends_with('&')
             && !tokens
                 .last()
-                .is_some_and(|token| matches!(token.text, "and" | "or"))
+                .is_some_and(|token| matches!(token.text, "and" | "or" | "eq" | "neq"))
             && !code.contains("->")
             && !code.contains("=>")
             && !tokens

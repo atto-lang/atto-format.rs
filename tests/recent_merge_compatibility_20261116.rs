@@ -204,9 +204,9 @@ fn exact_merged_java_boolean_punctuation_corpus_formats_idempotently() {
     // The formatter is not a substitute for Java/LLVM guest execution.
     let source = include_str!("fixtures/merged-java-logical-punctuation-v1.atto");
     let output = fixed_point(source);
-    assert!(output.contains("(false ^^ true) == true"), "{output}");
-    assert!(output.contains("(true ^^ true ^^ true) == true"), "{output}");
-    assert!(output.contains("(false || true ^^ true && false) == true"), "{output}");
+    assert!(output.contains("(false ^^ true) eq true"), "{output}");
+    assert!(output.contains("(true ^^ true ^^ true) eq true"), "{output}");
+    assert!(output.contains("(false || true ^^ true && false) eq true"), "{output}");
     assert!(!output.contains("^ ^"), "{output}");
 }
 

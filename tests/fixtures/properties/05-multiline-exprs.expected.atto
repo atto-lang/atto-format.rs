@@ -17,7 +17,7 @@ pub fnc main() -> int {
   );
   val bool ok = total > 0 &&
     total < 10 ||
-    total == 42;
+    total eq 42;
   if ok; then
     return total +
       1;

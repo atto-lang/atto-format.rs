@@ -50,7 +50,7 @@ if x < 0 then if x < -5 then return -5; else return -1; fi elif x == 0 then retu
     else
       return -1;
     fi
-  elif x == 0 then
+  elif x eq 0 then
     return 0;
   else
     return 1;

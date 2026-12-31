@@ -11,6 +11,9 @@ fn keeps_attolang_equality_operator_spelling_and_is_idempotent() {
         ("eq", "7 eq 7", "7 eq 7"),
         ("neq", "7 neq 8", "7 neq 8"),
         ("!eq", "7 !eq 8", "7 neq 8"),
+        // On primitives `==` compares values, so it has the same canonical form.
+        ("==", "7 == 7", "7 eq 7"),
+        ("!=", "7 != 8", "7 neq 8"),
     ];
     for (name, expr, canonical) in cases {
         let input = format!("fnc check() -> bool ::\n  return {expr};\nend\n");
@@ -39,7 +42,7 @@ end
 
 #[test]
 fn does_not_rewrite_unsupported_operators_into_valid_attolang_operators() {
-    for expr in ["7 == 7", "7 != 8", "7 =:= 7", "7 ! eq 8", "7 !eqvalue 8", "7 neqvalue 8"] {
+    for expr in ["7 =:= 7", "7 ! eq 8", "7 !eqvalue 8", "7 neqvalue 8"] {
         let input = format!("fnc check() -> bool ::\n  return {expr};\nend\n");
         // Fail-closed formatter rejection is permitted.
         if let Ok(output) = format_source(&input) {

@@ -260,9 +260,69 @@ fn lex(source: &str) -> (Vec<Payload>, BTreeMap<String, usize>) {
     (payload, idents)
 }
 
+/// Occurrences of a two-character operator outside comments and literals.
+fn operator_count(source: &str, operator: &str) -> usize {
+    let mut count = 0;
+    let mut rest = source;
+    while let Some(first) = rest.chars().next() {
+        let skipped = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            let mut depth = 0usize;
+            let mut end = 0;
+            while end < rest.len() {
+                let tail = &rest[end..];
+                if tail.starts_with("/*") {
+                    depth += 1;
+                    end += 2;
+                } else if tail.starts_with("*/") {
+                    depth -= 1;
+                    end += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    end += tail.chars().next().unwrap().len_utf8();
+                }
+            }
+            end
+        } else if matches!(first, '"' | '\'' | '`') {
+            let mut escaped = false;
+            rest.char_indices()
+                .skip(1)
+                .find(|&(_, c)| {
+                    let closes = c == first && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes
+                })
+                .map_or(rest.len(), |(at, c)| at + c.len_utf8())
+        } else if rest.starts_with(operator) {
+            count += 1;
+            operator.len()
+        } else {
+            first.len_utf8()
+        };
+        rest = &rest[skipped..];
+    }
+    count
+}
+
 fn assert_tokens_preserved(name: &str, source: &str, formatted: &str) {
     let (before_payload, before_idents) = lex(source);
     let (after_payload, after_idents) = lex(formatted);
+    // `==` and `!=` between primitives become the words `eq` and `neq`, so
+    // compare operators as the words they may turn into.
+    let words = |mut idents: BTreeMap<String, usize>, text: &str| {
+        for (symbol, word) in [("==", "eq"), ("!=", "neq")] {
+            let count = operator_count(text, symbol);
+            if count > 0 {
+                *idents.entry(word.to_owned()).or_default() += count;
+            }
+        }
+        idents
+    };
+    let before_idents = words(before_idents, source);
+    let after_idents = words(after_idents, formatted);
     assert_eq!(
         before_payload, after_payload,
         "{name}: comment/string/number payload changed"

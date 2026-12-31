@@ -11,6 +11,7 @@ mod browser_wasm;
 mod exception_bang;
 mod inline_blocks;
 mod pipe_template_guard;
+mod primitive_equality;
 mod inequality;
 mod keyword_blocks;
 mod match_switch;
@@ -830,6 +831,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     let normalized = canonicalize_same_name_pair_bindings(&normalized);
     let normalized = canonicalize_typeof_queries(&normalized)?;
     let normalized = inequality::canonicalize_neq_alias(&normalized);
+    let normalized = primitive_equality::canonicalize(&normalized);
     let normalized = canonicalize_hash_symbol_quotes(&normalized);
     let normalized = record_key_quotes::normalize(&normalized);
     // Legacy/hand-formatted explicit callable headers may already split their
@@ -3991,7 +3993,7 @@ fn ends_with_continuation_operator(structural: &str) -> bool {
                 .rev()
                 .find(|&(_, c)| !is_ident_char(c))
                 .map_or(0, |(at, c)| at + c.len_utf8());
-            matches!(&line[word_start..], "and" | "or" | "pipe" | "rpipe")
+            matches!(&line[word_start..], "and" | "or" | "eq" | "neq" | "pipe" | "rpipe")
         }
     }
 }

@@ -235,7 +235,7 @@ fi
   if value < 0 then
     return -1;
   else
-    if value == 0 then
+    if value eq 0 then
       return 0;
     else
       return 1;
@@ -814,9 +814,9 @@ fi
     let expected = r#"fnc choose(int value) -> int {
   if value < 0 do
     return -1;
-  elif value == 0; do
+  elif value eq 0; do
     return 0;
-  elif value == 1 then
+  elif value eq 1 then
     return 1;
   else
     return 2;
@@ -901,7 +901,7 @@ fi
   if value < 0 {
     return -1;
   }
-  elif value == 0 {
+  elif value eq 0 {
     return 0;
   }
   else {

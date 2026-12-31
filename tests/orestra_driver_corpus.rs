@@ -137,7 +137,7 @@ define module oci_lifecycle as
     bool same_workload_uid,
     bool deleting
   ) -> bool {
-    if current_agent_epoch <= 0 || claimed_agent_epoch != current_agent_epoch; do
+    if current_agent_epoch <= 0 || claimed_agent_epoch neq current_agent_epoch; do
       return false;
     fi
     if requested_generation <= 0 || observed_generation < 0; do
@@ -155,7 +155,7 @@ define module oci_lifecycle as
     bool sandbox_identity_valid
   ) -> bool {
     return current_agent_epoch > 0 &&
-      claimed_agent_epoch == current_agent_epoch &&
+      claimed_agent_epoch eq current_agent_epoch &&
       sandbox_identity_valid;
   }
 
@@ -190,7 +190,7 @@ define module oci_validation as
     bool same_workload_uid,
     bool runtime_alive
   ) -> bool {
-    return requested_generation == observed_generation &
+    return requested_generation eq observed_generation &
     requested_generation > 0 & same_workload_uid & runtime_alive;
   }
 end

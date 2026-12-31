@@ -16,7 +16,7 @@ return 2;
   if value < 0; do
     return -1;
   fi
-  if value == 0; then
+  if value eq 0; then
     return 0;
   elif value > 0 then
     return 1;
