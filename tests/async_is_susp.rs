@@ -11,12 +11,30 @@ fn header(source: &str) -> String {
 #[test]
 fn callable_modifiers_become_susp() {
     for (source, expected) in [
-        ("async fnc f(): int {\n  return 1;\n}\n", "susp fnc f() -> int {"),
-        ("fnc pub async f(): int {\n  return 1;\n}\n", "pub susp fnc f() -> int {"),
-        ("trap async fnc f(): int {\n  return 1;\n}\n", "susp trap fnc f() -> int {"),
-        ("pub async routine f(): void {\n  return;\n}\n", "pub susp routine f() -> void {"),
-        ("actor pub fnc async f(): int {\n  return 1;\n}\n", "pub susp actor fnc f() -> int {"),
-        ("async fnc int f(int x) {\n  return x;\n}\n", "susp fnc int f(int x) {"),
+        (
+            "async fnc f(): int {\n  return 1;\n}\n",
+            "susp fnc f() -> int {",
+        ),
+        (
+            "fnc pub async f(): int {\n  return 1;\n}\n",
+            "pub susp fnc f() -> int {",
+        ),
+        (
+            "trap async fnc f(): int {\n  return 1;\n}\n",
+            "susp trap fnc f() -> int {",
+        ),
+        (
+            "pub async routine f(): void {\n  return;\n}\n",
+            "pub susp routine f() -> void {",
+        ),
+        (
+            "actor pub fnc async f(): int {\n  return 1;\n}\n",
+            "pub susp actor fnc f() -> int {",
+        ),
+        (
+            "async fnc int f(int x) {\n  return x;\n}\n",
+            "susp fnc int f(int x) {",
+        ),
     ] {
         assert_eq!(header(source), expected, "{source}");
     }
@@ -33,7 +51,10 @@ fn methods_become_susp_but_a_method_named_async_keeps_its_name() {
         "  susp [Symbol.asyncIterator]() -> int {",
         "  async() -> int {",
     ] {
-        assert!(got.lines().any(|line| line == expected), "{expected}\n{got}");
+        assert!(
+            got.lines().any(|line| line == expected),
+            "{expected}\n{got}"
+        );
     }
     assert_eq!(got, format_source(&got).unwrap());
 }

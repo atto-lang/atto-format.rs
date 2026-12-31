@@ -1008,11 +1008,10 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                 in_declaration_scope(&define_stack, &brace_stack),
             );
         }
-        if !generator_header
-            && in_declaration_scope(&define_stack, &brace_stack)
-            && let Some(preferred) = prefer_susp(&content, lex, method_spelling_member)
-        {
-            content = preferred;
+        if !generator_header && in_declaration_scope(&define_stack, &brace_stack) {
+            if let Some(preferred) = prefer_susp(&content, lex, method_spelling_member) {
+                content = preferred;
+            }
         }
 
         if keyword_stack.is_empty()
