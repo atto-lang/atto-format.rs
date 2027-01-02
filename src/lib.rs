@@ -744,6 +744,20 @@ pub fn format_source_with_mtd(source: &str) -> Result<String, FormatError> {
     format_source_impl(source, true)
 }
 
+// A comment between a lifetime keyword and '(' cannot turn a call into
+// a binder. Reuse the nested-comment scanner and keep literals opaque.
+fn lifetime_call_tail(tail: &str) -> bool {
+    let tail = tail.trim_start();
+    if !tail.starts_with('/') {
+        return tail.starts_with('(');
+    }
+    let mut state = LexState::default();
+    tail.split('\n').find_map(|line| {
+        scan_visible_with_literals(line, &mut state)
+            .into_iter().find(|c| !c.is_whitespace())
+    }) == Some('(')
+}
+
 // Validate original code before any normalizer can repair invalid syntax.
 fn normalize_bang_keywords(source: &str) -> Result<String, FormatError> {
     let mut out = String::with_capacity(source.len());
@@ -760,7 +774,7 @@ fn normalize_bang_keywords(source: &str) -> Result<String, FormatError> {
                 && !line[..span.start].ends_with('#')
                 && source[offset + span.end..]
                     .strip_prefix('!')
-                    .is_some_and(|tail| tail.trim_start().starts_with('('))
+                    .is_some_and(lifetime_call_tail)
             {
                 return Err(FormatError::new(number,
                     "E_LIFETIME_CONTEXT: bind a lifetime with `lt! a` in the signature and use `lt=a` on borrowed types"));
@@ -782,7 +796,8 @@ fn normalize_bang_keywords(source: &str) -> Result<String, FormatError> {
                 }
             }
             if !matches!(word, "trap" | "throw" | "raise" | "panic" | "copy" | "take" | "move"
-                | "borrow" | "share" | "pin" | "drop" | "pipe" | "rpipe" | "stop" | "expand" | "regex")
+                | "borrow" | "share" | "pin" | "drop" | "pipe" | "rpipe" | "stop" | "expand" | "regex"
+                | "lt" | "lifetime")
                 || line[..span.start].ends_with('#') {
                 continue;
             }
@@ -1524,17 +1539,30 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                 kind,
                 DefineKind::Trait | DefineKind::Interface | DefineKind::Actor
             ) && structural.trim_end().ends_with(" as end");
-            // Only accept a complete one-field class with a literal or
-            // a matching zero-argument constructor as its initializer.
+            // A compact one-field class closes on this line. A constructor
+            // argument can supply the field instead of an inline initializer.
             let compact_field = matches!(kind, DefineKind::Class)
                 && match structural.split_whitespace().collect::<Vec<_>>().as_slice() {
+                    ["define", "class", _, "as", "pub", "let" | "val", ty, field, "end"]
+                    | ["define", "class", _, "as", "pub", "let" | "val", "mut", ty, field, "end"] => {
+                        let identifier = |word: &str| {
+                            word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                                && word.chars().all(is_ident_char)
+                        };
+                        *ty != "mut" && identifier(ty) && field.strip_suffix(';').is_some_and(identifier)
+                    }
                     ["define", "class", _, "as", "pub", "let", "int", _, "=", value, "end"] =>
                         value.strip_suffix(';').is_some_and(|v| v.parse::<i64>().is_ok()),
                     ["define", "class", _, "as", "pub", "let", ty, _, "=", "new", ctor, "end"] =>
                         ctor.strip_suffix("();") == Some(*ty),
                     _ => false,
                 };
-            if !structural.contains('{') && !ends_statement(structural) && !compact_empty_type && !compact_field {
+            // A field's semicolon does not close the surrounding class.
+            let field_on_header = matches!(kind, DefineKind::Class)
+                && structural.split_whitespace().skip(3).take(2).eq(["as", "pub"]);
+            if !structural.contains('{') && (!ends_statement(structural) || field_on_header)
+                && !compact_empty_type && !compact_field
+            {
                 next_order += 1;
                 define_stack.push(DefineFrame {
                     kind,

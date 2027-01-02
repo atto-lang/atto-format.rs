@@ -51,7 +51,7 @@ fn regex_bang_is_contextual_and_opaque_in_comments_and_literals() {
 #[test]
 fn lifetime_binders_are_never_calls() {
     for keyword in ["lt!", "lifetime!"] {
-        for gap in ["", " ", "\t", "\n  "] {
+        for gap in ["", " ", "\t", "\n  ", "/* gap */", " /* a /* b */ c */ ", " // gap\r\n "] {
             let src = format!("fnc f(): int {{\n  {keyword}{gap}(line, result);\n  return 42;\n}}");
             let err = format_source(&src).expect_err(&src);
             assert!(err.message().contains("E_LIFETIME_CONTEXT"), "{err}");
@@ -64,6 +64,21 @@ fn lifetime_binders_are_never_calls() {
         assert!(out.contains("// lt!(x, result)"));
         assert!(out.contains("\"lifetime! (x, result)\""));
         assert_eq!(format_source(&out).unwrap(), out);
+    }
+}
+
+#[test]
+fn lifetime_binder_needs_a_separator_before_a_comment() {
+    for marker in ["lt!", "lifetime!"] {
+        for gap in ["", "/* gap */", "// gap\n", "\u{a0}"] {
+            let source = format!("fnc f<{marker}{gap}a>(): int {{ return 42; }}\n");
+            let err = format_source(&source).unwrap_err();
+            assert!(err.message().contains("E_BANG_KEYWORD_WHITESPACE"), "{source}: {err}");
+        }
+        let valid = format!("fnc f<{marker} /* (origin) */ a>(): int {{ return 42; }}\n");
+        let formatted = format_source(&valid).unwrap();
+        assert!(formatted.contains("/* (origin) */ a"));
+        assert_eq!(format_source(&formatted).unwrap(), formatted);
     }
 }
 
@@ -92,4 +107,24 @@ fn compact_nested_owner_closes_before_borrowed_return() {
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     assert!(formatted.contains("new Child(); end"));
     assert!(format_source(&src.replace("Parent as pub let Child child = new Child(); end", "Parent as\n  pub let Child child = new Child();")).is_err());
+}
+
+#[test]
+fn compact_constructor_field_closes_before_borrowed_return() {
+    for qualifier in ["let", "let mut", "val", "val mut"] {
+        let field = format!("pub {qualifier} Child child;");
+        let src = format!(
+            "define class Child as pub let int value = 21; end\n\
+             define class Parent as {field} end\n\
+             fnc child(Parent p): Borrow<Child> {{ return p.child; }}\n"
+        );
+        let out = format_source(&src).unwrap();
+        assert!(out.contains(&format!("{field} end\nfnc child")), "{out}");
+        assert_eq!(format_source(&out).unwrap(), out);
+        assert!(format_source(&src.replace(&format!("{field} end"), &field)).is_err());
+    }
+    for malformed in ["let mut child;", "let Child child", "let Child ;", "let Child bad-name;"] {
+        let src = format!("define class Parent as pub {malformed} end\n");
+        assert!(format_source(&src).is_err(), "{src}");
+    }
 }

@@ -56,7 +56,8 @@ export function normalize_ownership_operations(source) {
     ++i;
     while (isTail(source[i])) ++i;
     const word = source.slice(start, i);
-    if (word !== 'lifetime' || source[i] !== '!' || source[i + 1] === '!') continue;
+    // Leave malformed binders untouched for the compiler's diagnostic.
+    if (word !== 'lifetime' || source[i] !== '!' || !/[ \t\r\n\v\f]/.test(source[i + 1] || '')) continue;
     let next = i + 1;
     while (WS(source[next])) ++next;
     // Do not normalize a comment-separated binder, operator, method member,
