@@ -100,7 +100,10 @@ fn bang_pipeline_and_stop_aliases_preserve_original_source_spelling() {
         "actor_ref.stop! ();",
         "actor_ref.stop();",
     ] {
-        assert!(formatted.contains(text), "changed alias spelling {text}: {formatted}");
+        assert!(
+            formatted.contains(text),
+            "changed alias spelling {text}: {formatted}"
+        );
     }
 }
 
@@ -108,7 +111,10 @@ fn bang_pipeline_and_stop_aliases_preserve_original_source_spelling() {
 fn compact_stop_bang_is_rejected_under_current_whitespace_contract() {
     let input = "pub fnc main(): int {\n  val worker = spawn Worker();\n  worker.stop!();\n  return 0;\n}\n";
     let error = format_source(input).expect_err("compact bang keyword must not be repaired");
-    assert!(error.message().contains("E_BANG_KEYWORD_WHITESPACE"), "{error}");
+    assert!(
+        error.message().contains("E_BANG_KEYWORD_WHITESPACE"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -132,7 +138,10 @@ fn bang_pipeline_multiline_continuations_keep_stage_order_and_idempotence() {
         "rpipe! spawn Transform()",
         "rpipe spawn Reader();",
     ] {
-        assert!(first.contains(text), "lost alias/changed stages {text}: {first}");
+        assert!(
+            first.contains(text),
+            "lost alias/changed stages {text}: {first}"
+        );
     }
 }
 
@@ -152,6 +161,9 @@ fn bang_words_inside_comments_strings_and_symbols_are_not_rewritten() {
         "#\"rpipe!\"",
         "\"pipe! rpipe! stop!\"",
     ] {
-        assert!(formatted.contains(marker), "changed literal {marker}: {formatted}");
+        assert!(
+            formatted.contains(marker),
+            "changed literal {marker}: {formatted}"
+        );
     }
 }

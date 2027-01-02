@@ -136,7 +136,9 @@ fn original_stdio_select_demo_uses_one_space_resource_layout_through_cli() {
     }
     for (prefix, spaces) in [("val recent =", 6), ("for line in", 6), ("loop {", 7)] {
         assert!(
-            formatted.lines().any(|line| line.starts_with(&format!("{}{prefix}", " ".repeat(spaces)))),
+            formatted
+                .lines()
+                .any(|line| line.starts_with(&format!("{}{prefix}", " ".repeat(spaces)))),
             "ordinary content must have exact indentation: {prefix}"
         );
     }
@@ -148,7 +150,11 @@ fn original_stdio_select_demo_uses_one_space_resource_layout_through_cli() {
         .arg(path)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), formatted);
 }
 
@@ -226,7 +232,10 @@ fn exhaustive_mixed_scopes_restore_exact_columns_and_preserve_tokens() {
             while let Some((close, weight)) = stack.pop() {
                 column -= weight;
                 input.push_str(&format!("{close}\nwork();\n"));
-                expected.push_str(&format!("{pad}{close}\n{pad}work();\n", pad = " ".repeat(column)));
+                expected.push_str(&format!(
+                    "{pad}{close}\n{pad}work();\n",
+                    pad = " ".repeat(column)
+                ));
             }
             input.push_str("return;\n}\n");
             expected.push_str("  return;\n}\n");

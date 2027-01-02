@@ -13,7 +13,10 @@ fn canonical_select_record_projection_keeps_slim_arrow_and_is_idempotent() {
 }
 "#;
     let once = format_source(src).expect("format canonical select");
-    assert!(once.contains("when readch records: let {x,y} -> {"), "{once}");
+    assert!(
+        once.contains("when readch records: let {x,y} -> {"),
+        "{once}"
+    );
     assert!(once.contains("default: -> {"), "{once}");
     assert_eq!(format_source(&once).unwrap(), once);
 }
@@ -28,9 +31,18 @@ fn typed_tuple_and_record_select_patterns_are_not_split_as_bodies() {
 }
 "#;
     let formatted = format_source(src).expect("format pattern select");
-    assert!(formatted.contains("const [_, string label] -> {"), "{formatted}");
-    assert!(formatted.contains("const {foo: string} -> {"), "{formatted}");
-    assert!(formatted.contains("readch records: {foo} -> {"), "{formatted}");
+    assert!(
+        formatted.contains("const [_, string label] -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("const {foo: string} -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("readch records: {foo} -> {"),
+        "{formatted}"
+    );
     assert!(formatted.contains("int number -> {"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
@@ -44,7 +56,10 @@ fn nested_record_type_in_select_header_keeps_single_arm_arrow() {
 }
 "#;
     let once = format_source(src).expect("nested record projection");
-    assert!(once.contains("const payload: {foo: {bar: int}} -> {"), "{once}");
+    assert!(
+        once.contains("const payload: {foo: {bar: int}} -> {"),
+        "{once}"
+    );
     assert_eq!(format_source(&once).unwrap(), once);
 }
 
@@ -59,7 +74,10 @@ fn select_legacy_braced_body_remains_distinct_from_record_pattern() {
 "#;
     let formatted = format_source(src).expect("format legacy arm");
     assert!(formatted.contains("when readch input: {"), "{formatted}");
-    assert!(!formatted.contains("when readch input: -> {"), "{formatted}");
+    assert!(
+        !formatted.contains("when readch input: -> {"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -67,7 +85,11 @@ fn select_legacy_braced_body_remains_distinct_from_record_pattern() {
 fn malformed_explicit_arrow_without_block_fails_closed() {
     let source = "select { when readch input: int n -> print(n); }";
     let error = format_source(source).expect_err("missing braced arm body must fail");
-    assert!(error.message().contains("must be followed by a braced arm body"));
+    assert!(
+        error
+            .message()
+            .contains("must be followed by a braced arm body")
+    );
 }
 
 #[test]
@@ -109,7 +131,10 @@ fn empty_legacy_arm_does_not_steal_next_typed_or_stream_arrow() {
         let input = format!("select {{\nwhen readch first:\n{next}\n}}\n");
         let result = format_source(&input).unwrap();
         assert!(result.contains("when readch first: {\n  }"), "{result}");
-        assert!(result.contains(next.split(" {").next().unwrap()), "{result}");
+        assert!(
+            result.contains(next.split(" {").next().unwrap()),
+            "{result}"
+        );
         assert_eq!(format_source(&result).unwrap(), result);
     }
 }

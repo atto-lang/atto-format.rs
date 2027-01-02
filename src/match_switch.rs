@@ -65,9 +65,12 @@ pub(crate) fn normalize(source: &str) -> String {
         // Pipeline value-match arms may be arbitrary expressions, including
         // nested blocks. The legacy block-arm separator normalizer cannot
         // safely identify all of those boundaries, so preserve their tokens.
-        if matches!(kind, Kind::Match) && i >= 2
-            && lexed[i - 2].text == "|" && lexed[i - 1].text == ">"
-            && lexed[i - 2].end == lexed[i - 1].start {
+        if matches!(kind, Kind::Match)
+            && i >= 2
+            && lexed[i - 2].text == "|"
+            && lexed[i - 1].text == ">"
+            && lexed[i - 2].end == lexed[i - 1].start
+        {
             continue;
         }
         let Some(open) = outer_open(&lexed, i, kind) else {
@@ -96,8 +99,10 @@ pub(crate) fn normalize(source: &str) -> String {
                     ")" => parens = parens.saturating_sub(1),
                     "[" => brackets += 1,
                     "]" => brackets = brackets.saturating_sub(1),
-                    "-" if parens == 0 && brackets == 0
-                        && body + 1 < close && lexed[body + 1].text == ">"
+                    "-" if parens == 0
+                        && brackets == 0
+                        && body + 1 < close
+                        && lexed[body + 1].text == ">"
                         && lexed[body].end == lexed[body + 1].start =>
                     {
                         // The next token must be an actual block body.
@@ -182,7 +187,8 @@ pub(crate) fn normalize(source: &str) -> String {
                 && arm + 1 < body
                 && lexed[arm + 1].text == "is"
                 && source[lexed[arm].end..lexed[arm + 1].start]
-                    .chars().all(|c| c == ' ' || c == '\t')
+                    .chars()
+                    .all(|c| c == ' ' || c == '\t')
             {
                 for pos in lexed[arm].start..lexed[arm + 1].start {
                     removed.insert(pos);
@@ -255,7 +261,7 @@ mod tests {
         assert_eq!(normalize(ended), ended);
         for source in [
             "fnc f(int n): int {\n    return n\n        |> match over\n            on 1 -> 42,\n            default -> 0,\n        end |> increment;\n}\n",
-            "fnc f(int n): int {\n    return n\n        |> match over {\n            on 1 -> 42,\n            default -> 0,\n        } |> increment;\n}\n"
+            "fnc f(int n): int {\n    return n\n        |> match over {\n            on 1 -> 42,\n            default -> 0,\n        } |> increment;\n}\n",
         ] {
             let formatted = crate::format_source(source).expect("pipeline match formatting");
             assert!(formatted.contains("match over"));
@@ -296,7 +302,8 @@ mod tests {
         assert_eq!(normalize(&formatted), formatted);
         let legacy = "match v over in [1, 2] -> { return 42; } on _ -> { return 0; } end";
         assert_eq!(normalize(legacy), legacy);
-        let mixed = "match v over { in [1, 2] -> 42, is in [int, bool] -> { return 1; }, on _ -> 0 }";
+        let mixed =
+            "match v over { in [1, 2] -> 42, is in [int, bool] -> { return 1; }, on _ -> 0 }";
         let preserved = normalize(mixed);
         assert!(preserved.contains("in [1, 2] -> 42,"));
         assert!(preserved.contains("is in [int, bool] -> { return 1; },"));
@@ -355,10 +362,19 @@ match msg over {
 }
 "#;
         let output = normalize(source);
-        assert!(output.contains("on ~{ x?: 10, y: _ } as val point when is_ready(point) -> {"), "{output}");
-        assert!(output.contains("on ~{ x: 11 } when has_tag(value) -> {"), "{output}");
+        assert!(
+            output.contains("on ~{ x?: 10, y: _ } as val point when is_ready(point) -> {"),
+            "{output}"
+        );
+        assert!(
+            output.contains("on ~{ x: 11 } when has_tag(value) -> {"),
+            "{output}"
+        );
         assert!(output.contains("on _ -> {"), "{output}");
-        assert!(!output.contains("on ~{\n"), "pattern was split as a body: {output}");
+        assert!(
+            !output.contains("on ~{\n"),
+            "pattern was split as a body: {output}"
+        );
         assert_eq!(normalize(&output), output);
     }
 
@@ -370,7 +386,10 @@ match msg over {
 }
 "#;
         let output = normalize(source);
-        assert!(output.contains("on ~{foo: \"dog\"} when accepts(record{allowed: true}) -> {"), "{output}");
+        assert!(
+            output.contains("on ~{foo: \"dog\"} when accepts(record{allowed: true}) -> {"),
+            "{output}"
+        );
         assert!(output.contains("on _ -> {"), "{output}");
         assert_eq!(normalize(&output), output);
     }

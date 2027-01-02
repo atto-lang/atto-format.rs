@@ -19,12 +19,30 @@ end
 #[test]
 fn nested_protocol_states_are_indented_but_transition_contracts_are_unchanged() {
     let formatted = format_source(SOURCE).expect("format");
-    assert!(formatted.contains("\n  initial Disconnected\n"), "{formatted}");
-    assert!(formatted.contains("\n  state Disconnected as\n"), "{formatted}");
-    assert!(formatted.contains("\n    on Connect(Config) -> Connected replies ConnectedAck\n"), "{formatted}");
-    assert!(formatted.contains("\n  state Connected as\n"), "{formatted}");
-    assert!(formatted.contains("\n    on Subscribe(Topic) -> Connected streams DataEvent\n"), "{formatted}");
-    assert!(formatted.contains("\n  terminal state Closed\n"), "{formatted}");
+    assert!(
+        formatted.contains("\n  initial Disconnected\n"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\n  state Disconnected as\n"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\n    on Connect(Config) -> Connected replies ConnectedAck\n"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\n  state Connected as\n"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\n    on Subscribe(Topic) -> Connected streams DataEvent\n"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\n  terminal state Closed\n"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted, "idempotence");
     assert!(is_formatted(&formatted).unwrap());
 }
@@ -93,7 +111,6 @@ end
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
-
 #[test]
 fn par_protocol_header_and_explicit_local_states_roundtrip() {
     let src = r#"define protocol FileSession
@@ -128,7 +145,10 @@ define actor FileServer implements FileSession as end
         "    terminal",
         "define actor FileServer implements FileSession as end",
     ] {
-        assert!(formatted.lines().any(|actual| actual == line), "missing {line}: {formatted}");
+        assert!(
+            formatted.lines().any(|actual| actual == line),
+            "missing {line}: {formatted}"
+        );
     }
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     assert!(is_formatted(&formatted).unwrap());
@@ -152,26 +172,56 @@ end
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
-
 #[test]
 fn canonical_file_session_fixtures_preserve_protocol_declarations() {
     // Byte-identical sources from atto-platform-conformance #1851.
     // Includes semantic negatives: formatting must not repair their meaning.
     let cases = [
-        ("explicit", include_str!("fixtures/actor-protocol-typestate-v1/file-session-static-valid.atto")),
-        ("legacy", include_str!("fixtures/actor-protocol-typestate-v1/file-session-legacy-equivalent.atto")),
-        ("header", include_str!("fixtures/actor-protocol-typestate-v1/file-session-header-mismatch.atto")),
-        ("terminal", include_str!("fixtures/actor-protocol-typestate-v1/file-session-terminal-outgoing.atto")),
-        ("foreign", include_str!("fixtures/actor-protocol-typestate-v1/file-session-foreign-target.atto")),
+        (
+            "explicit",
+            include_str!("fixtures/actor-protocol-typestate-v1/file-session-static-valid.atto"),
+        ),
+        (
+            "legacy",
+            include_str!(
+                "fixtures/actor-protocol-typestate-v1/file-session-legacy-equivalent.atto"
+            ),
+        ),
+        (
+            "header",
+            include_str!("fixtures/actor-protocol-typestate-v1/file-session-header-mismatch.atto"),
+        ),
+        (
+            "terminal",
+            include_str!(
+                "fixtures/actor-protocol-typestate-v1/file-session-terminal-outgoing.atto"
+            ),
+        ),
+        (
+            "foreign",
+            include_str!("fixtures/actor-protocol-typestate-v1/file-session-foreign-target.atto"),
+        ),
     ];
     fn declaration_tokens(source: &str) -> Vec<&str> {
-        source.split("define actor ").next().expect("protocol prelude")
-            .split_whitespace().collect()
+        source
+            .split("define actor ")
+            .next()
+            .expect("protocol prelude")
+            .split_whitespace()
+            .collect()
     }
     for (name, source) in cases {
         let formatted = format_source(source).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(declaration_tokens(source), declaration_tokens(&formatted), "{name}: protocol declaration changed");
-        assert_eq!(format_source(&formatted).expect("second format"), formatted, "{name}: idempotence");
+        assert_eq!(
+            declaration_tokens(source),
+            declaration_tokens(&formatted),
+            "{name}: protocol declaration changed"
+        );
+        assert_eq!(
+            format_source(&formatted).expect("second format"),
+            formatted,
+            "{name}: idempotence"
+        );
         assert!(is_formatted(&formatted).unwrap(), "{name}");
     }
 }

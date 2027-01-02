@@ -44,8 +44,7 @@ fn empty_whitespace_and_comment_only_inputs_are_canonical_fixed_points() {
         ("   \n\t\n", "\n"),
         ("// just a comment\n", "// just a comment\n"),
     ] {
-        let out = format_source(source)
-            .unwrap_or_else(|e| panic!("{source:?} must format: {e:?}"));
+        let out = format_source(source).unwrap_or_else(|e| panic!("{source:?} must format: {e:?}"));
         assert_eq!(out, expected, "{source:?} must normalize to {expected:?}");
         assert!(
             is_formatted(&out).unwrap(),
@@ -110,8 +109,7 @@ fn compact_bang_keywords_are_rejected_with_the_stable_error_code() {
     let err = format_source(source).expect_err("compact bang keyword");
     assert_eq!(err.line(), 2, "the error must anchor at the offending line");
     assert!(
-        err.message()
-            .starts_with("E_BANG_KEYWORD_WHITESPACE:"),
+        err.message().starts_with("E_BANG_KEYWORD_WHITESPACE:"),
         "message must carry the stable code prefix, got: {}",
         err.message()
     );

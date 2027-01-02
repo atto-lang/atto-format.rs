@@ -12,17 +12,50 @@ fn fixed_point(source: &str) -> String {
 }
 
 const MERGED_ADT_FIXTURES: &[(&str, &str)] = &[
-    ("java-numeric-sum-equality", include_str!("fixtures/adt-merge-window/java-numeric-sum-equality.atto")),
-    ("net-nullary-enum", include_str!("fixtures/adt-merge-window/net-nullary-enum.atto")),
-    ("net-enum-function", include_str!("fixtures/adt-merge-window/net-enum-function.atto")),
-    ("rs-result-ok", include_str!("fixtures/adt-merge-window/rs-result-ok.atto")),
-    ("rs-result-err", include_str!("fixtures/adt-merge-window/rs-result-err.atto")),
-    ("rs-option-some", include_str!("fixtures/adt-merge-window/rs-option-some.atto")),
-    ("rs-option-none", include_str!("fixtures/adt-merge-window/rs-option-none.atto")),
-    ("rs-nested-option-result-ok", include_str!("fixtures/adt-merge-window/rs-nested-option-result-ok.atto")),
-    ("rs-nested-option-result-err", include_str!("fixtures/adt-merge-window/rs-nested-option-result-err.atto")),
-    ("rs-nested-option-result-none", include_str!("fixtures/adt-merge-window/rs-nested-option-result-none.atto")),
-    ("rs-nested-option-result-arguments", include_str!("fixtures/adt-merge-window/rs-nested-option-result-arguments.atto")),
+    (
+        "java-numeric-sum-equality",
+        include_str!("fixtures/adt-merge-window/java-numeric-sum-equality.atto"),
+    ),
+    (
+        "net-nullary-enum",
+        include_str!("fixtures/adt-merge-window/net-nullary-enum.atto"),
+    ),
+    (
+        "net-enum-function",
+        include_str!("fixtures/adt-merge-window/net-enum-function.atto"),
+    ),
+    (
+        "rs-result-ok",
+        include_str!("fixtures/adt-merge-window/rs-result-ok.atto"),
+    ),
+    (
+        "rs-result-err",
+        include_str!("fixtures/adt-merge-window/rs-result-err.atto"),
+    ),
+    (
+        "rs-option-some",
+        include_str!("fixtures/adt-merge-window/rs-option-some.atto"),
+    ),
+    (
+        "rs-option-none",
+        include_str!("fixtures/adt-merge-window/rs-option-none.atto"),
+    ),
+    (
+        "rs-nested-option-result-ok",
+        include_str!("fixtures/adt-merge-window/rs-nested-option-result-ok.atto"),
+    ),
+    (
+        "rs-nested-option-result-err",
+        include_str!("fixtures/adt-merge-window/rs-nested-option-result-err.atto"),
+    ),
+    (
+        "rs-nested-option-result-none",
+        include_str!("fixtures/adt-merge-window/rs-nested-option-result-none.atto"),
+    ),
+    (
+        "rs-nested-option-result-arguments",
+        include_str!("fixtures/adt-merge-window/rs-nested-option-result-arguments.atto"),
+    ),
 ];
 
 #[test]
@@ -35,7 +68,10 @@ fn merged_java_net_and_rust_wasm_adt_fixtures_all_round_trip() {
             .into_iter()
             .filter(|marker| source.contains(*marker))
         {
-            assert!(result.contains(marker), "{name}: lost {marker:?}:\n{result}");
+            assert!(
+                result.contains(marker),
+                "{name}: lost {marker:?}:\n{result}"
+            );
         }
     }
 }
@@ -43,11 +79,20 @@ fn merged_java_net_and_rust_wasm_adt_fixtures_all_round_trip() {
 #[test]
 fn enum_variant_values_and_exhaustive_arms_keep_nominal_identity() {
     for name in ["net-nullary-enum", "net-enum-function"] {
-        let source = MERGED_ADT_FIXTURES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let source = MERGED_ADT_FIXTURES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .unwrap()
+            .1;
         let output = fixed_point(source);
         for marker in [
-            "define enum Light as", "Red = 1", "Green = 2",
-            "Yellow = 3", "on Light.Red", "on Light.Green", "on Light.Yellow",
+            "define enum Light as",
+            "Red = 1",
+            "Green = 2",
+            "Yellow = 3",
+            "on Light.Red",
+            "on Light.Green",
+            "on Light.Yellow",
         ] {
             assert!(output.contains(marker), "{name}: {marker}: {output}");
         }
@@ -60,11 +105,18 @@ fn option_result_tags_and_nested_option_are_never_flattened() {
     let source = include_str!("fixtures/adt-merge-window/java-numeric-sum-equality.atto");
     let output = fixed_point(source);
     for marker in [
-        "Option<Result<int, String>>", "Some(Ok(5))",
-        "Some(Err(\"5\"))", "Option<Option<int>>",
-        "Some(None)", "left eq equal", "inner_none neq outer_none",
+        "Option<Result<int, String>>",
+        "Some(Ok(5))",
+        "Some(Err(\"5\"))",
+        "Option<Option<int>>",
+        "Some(None)",
+        "left eq equal",
+        "inner_none neq outer_none",
     ] {
-        assert!(output.contains(marker), "lost tagged sum value {marker}: {output}");
+        assert!(
+            output.contains(marker),
+            "lost tagged sum value {marker}: {output}"
+        );
     }
     assert!(!output.contains("Option<int> inner_none"), "{output}");
 }
@@ -86,9 +138,15 @@ fn guarded_structural_record_patterns_are_distinct_from_executable_arm_braces() 
         "on ~{x: 11, y: _} when ready() -> {",
         "on _ -> {",
     ] {
-        assert!(output.contains(marker), "lost guarded shape {marker}: {output}");
+        assert!(
+            output.contains(marker),
+            "lost guarded shape {marker}: {output}"
+        );
     }
-    assert!(!output.contains("on ~{\n"), "record pattern opened a body: {output}");
+    assert!(
+        !output.contains("on ~{\n"),
+        "record pattern opened a body: {output}"
+    );
 }
 
 #[test]
@@ -104,8 +162,12 @@ fn adt_nested_structural_patterns_and_exact_value_alternatives_are_opaque() {
 "#;
     let output = fixed_point(source);
     for marker in [
-        r#"foo: "dog""#, "count?: _", "nested: {active: true}",
-        "on Ok(42) when ready()", "on Err(_)", "on _ ->",
+        r#"foo: "dog""#,
+        "count?: _",
+        "nested: {active: true}",
+        "on Ok(42) when ready()",
+        "on Err(_)",
+        "on _ ->",
     ] {
         assert!(output.contains(marker), "lost pattern {marker}: {output}");
     }
@@ -126,7 +188,12 @@ fn sequence_pattern_rest_wildcards_keep_direction_and_explicit_binders() {
         // Long patterns are laid out one element per line; check that every
         // element survives verbatim and in order, not the single-line form.
         let mut cursor = 0;
-        for element in pattern.rsplit_once('(').map(|(_, rest)| rest).unwrap_or(pattern).split(',') {
+        for element in pattern
+            .rsplit_once('(')
+            .map(|(_, rest)| rest)
+            .unwrap_or(pattern)
+            .split(',')
+        {
             let element = element.trim().trim_end_matches(')');
             if element.is_empty() {
                 continue;
@@ -136,7 +203,10 @@ fn sequence_pattern_rest_wildcards_keep_direction_and_explicit_binders() {
                 .unwrap_or_else(|| panic!("mutated rest/discard pattern {element}: {output}"));
             cursor += at + element.len();
         }
-        assert!(!output.contains("on default"), "changed match catch-all: {output}");
+        assert!(
+            !output.contains("on default"),
+            "changed match catch-all: {output}"
+        );
     }
 }
 
@@ -155,11 +225,19 @@ fn explicit_type_patterns_and_structural_union_formals_do_not_change_meaning() {
     // normalization); the catch-all keeps its `on` spelling.
     for marker in [
         "{foo: string | int, enabled?: bool} value",
-        "is !int ->", "is int as val v ->", "on _ ->",
+        "is !int ->",
+        "is int as val v ->",
+        "on _ ->",
     ] {
-        assert!(output.contains(marker), "lost type/union marker {marker}: {output}");
+        assert!(
+            output.contains(marker),
+            "lost type/union marker {marker}: {output}"
+        );
     }
-    assert!(!output.contains("on is"), "block-arm on is not canonicalized: {output}");
+    assert!(
+        !output.contains("on is"),
+        "block-arm on is not canonicalized: {output}"
+    );
 }
 
 #[test]
@@ -190,7 +268,13 @@ end;
 }
 "#;
     let output = fixed_point(source);
-    for marker in ["^ match<int> value over", "on Some(Ok(v))", "on Some(Err(_))", "on None", "end;"] {
+    for marker in [
+        "^ match<int> value over",
+        "on Some(Ok(v))",
+        "on Some(Err(_))",
+        "on None",
+        "end;",
+    ] {
         assert!(output.contains(marker), "{marker}: {output}");
     }
 }
@@ -209,17 +293,35 @@ define actor Worker receives Result<int, string> emits Option<int> as
 end
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("declare actor Worker receives Result<int, string> emits Option<int>;"), "{output}");
-    assert!(output.contains("define actor Worker receives Result<int, string> emits Option<int> as"), "{output}");
+    assert!(
+        output.contains("declare actor Worker receives Result<int, string> emits Option<int>;"),
+        "{output}"
+    );
+    assert!(
+        output.contains("define actor Worker receives Result<int, string> emits Option<int> as"),
+        "{output}"
+    );
     assert!(output.contains("on Ok(value)"), "{output}");
     assert!(output.contains("on Err(error)"), "{output}");
 }
 
 const MERGED_NEGATIVE_ADT_FIXTURES: &[(&str, &str)] = &[
-    ("wrong-sum-family", include_str!("fixtures/adt-merge-window/rs-fail-option-wrong-variant.atto")),
-    ("duplicate-variant", include_str!("fixtures/adt-merge-window/rs-fail-result-duplicate-arm.atto")),
-    ("nonexhaustive", include_str!("fixtures/adt-merge-window/rs-fail-nested-nonexhaustive.atto")),
-    ("identity-unsupported", include_str!("fixtures/adt-merge-window/rs-fail-adt-identity-equality.atto")),
+    (
+        "wrong-sum-family",
+        include_str!("fixtures/adt-merge-window/rs-fail-option-wrong-variant.atto"),
+    ),
+    (
+        "duplicate-variant",
+        include_str!("fixtures/adt-merge-window/rs-fail-result-duplicate-arm.atto"),
+    ),
+    (
+        "nonexhaustive",
+        include_str!("fixtures/adt-merge-window/rs-fail-nested-nonexhaustive.atto"),
+    ),
+    (
+        "identity-unsupported",
+        include_str!("fixtures/adt-merge-window/rs-fail-adt-identity-equality.atto"),
+    ),
 ];
 
 #[test]
@@ -257,8 +359,16 @@ fn canonical_collection_builders_are_not_regressed_to_legacy_tilde_constructors(
 }
 "#;
     let output = fixed_point(source);
-    for token in ["Array.of(", "Tuple.of(", "Map.of(", "Option.Some(Result.Ok(42))"] {
-        assert!(output.contains(token), "lost canonical constructor: {output}");
+    for token in [
+        "Array.of(",
+        "Tuple.of(",
+        "Map.of(",
+        "Option.Some(Result.Ok(42))",
+    ] {
+        assert!(
+            output.contains(token),
+            "lost canonical constructor: {output}"
+        );
     }
     assert!(!output.contains("~array("), "{output}");
     assert!(!output.contains("~tuple("), "{output}");
@@ -284,8 +394,10 @@ end
         "declare actor Worker receives Result<int, Error>",
         "sends Option<Result<int, Error>>",
         "emits Result<int, Error>",
-        "on Ok(value)", "on Err(problem)",
-        "Some(Ok(value))", "Some(Err(problem))",
+        "on Ok(value)",
+        "on Err(problem)",
+        "Some(Ok(value))",
+        "Some(Err(problem))",
     ] {
         assert!(output.contains(token), "lost message contract: {output}");
     }

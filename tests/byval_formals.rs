@@ -33,10 +33,26 @@ fn conditional_rebind_preserves_imperative_do_and_transfer() {
 
 #[test]
 fn call_operators_are_never_formal_modifiers() {
-    for op in ["borrow!", "borrow! mut", "take!", "share!", "copy!", "copy!!"] {
-        for formal in [format!("{op} Point p"), format!("p: {op} Point"), format!("byval {op} Point p")] {
+    for op in [
+        "borrow!",
+        "borrow! mut",
+        "take!",
+        "share!",
+        "copy!",
+        "copy!!",
+    ] {
+        for formal in [
+            format!("{op} Point p"),
+            format!("p: {op} Point"),
+            format!("byval {op} Point p"),
+        ] {
             let src = format!("fnc inspect({formal}): int {{ return p.x; }}");
-            assert!(format_source(&src).expect_err(&src).message().contains("E_SIGNATURE"));
+            assert!(
+                format_source(&src)
+                    .expect_err(&src)
+                    .message()
+                    .contains("E_SIGNATURE")
+            );
         }
     }
     for modifier in ["", "mut ", "rebind ", "rebind mut "] {

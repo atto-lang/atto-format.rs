@@ -18,7 +18,10 @@ return Tuple.of(42, Tuple.of("left", "right"));
     ] {
         assert!(formatted.contains(fragment), "lost {fragment}: {formatted}");
     }
-    assert!(!formatted.contains("~tuple("), "reintroduced retired tuple factory: {formatted}");
+    assert!(
+        !formatted.contains("~tuple("),
+        "reintroduced retired tuple factory: {formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     assert!(is_formatted(&formatted).unwrap());
 }
@@ -51,9 +54,18 @@ return Tuple.of(42, "value");
 }
 "#;
     let formatted = format_source(source).expect("legacy type spellings should round trip");
-    assert!(formatted.contains("Tuple<int, string>"), "erased nominal type syntax: {formatted}");
-    assert!(formatted.contains("Tuple[int, string]"), "erased intrinsic type syntax: {formatted}");
-    assert!(formatted.contains("Tuple.of(42, \"value\")"), "rewrote tuple value: {formatted}");
+    assert!(
+        formatted.contains("Tuple<int, string>"),
+        "erased nominal type syntax: {formatted}"
+    );
+    assert!(
+        formatted.contains("Tuple[int, string]"),
+        "erased intrinsic type syntax: {formatted}"
+    );
+    assert!(
+        formatted.contains("Tuple.of(42, \"value\")"),
+        "rewrote tuple value: {formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -83,7 +95,10 @@ return Tuple.of(40, 2);
 "#;
     let formatted = format_source(source).expect("array/tuple literals should format");
     for fragment in ["arr[40, 2]", "Array.of(40, 2)", "Tuple.of(40, 2)"] {
-        assert!(formatted.contains(fragment), "changed aggregate family: {formatted}");
+        assert!(
+            formatted.contains(fragment),
+            "changed aggregate family: {formatted}"
+        );
     }
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
@@ -98,9 +113,17 @@ fnc make(): Tuple[int, int] {
 }
 "#;
     let formatted = format_source(source).expect("structural modifier and canonical factory");
-    assert!(formatted.contains("~Point") || formatted.contains("~ Point"),
-            "lost structural sigil: {formatted}");
-    assert!(formatted.contains("Tuple.of(1, 2)"), "lost canonical factory: {formatted}");
-    assert!(!formatted.contains("~tuple("), "reintroduced obsolete constructor: {formatted}");
+    assert!(
+        formatted.contains("~Point") || formatted.contains("~ Point"),
+        "lost structural sigil: {formatted}"
+    );
+    assert!(
+        formatted.contains("Tuple.of(1, 2)"),
+        "lost canonical factory: {formatted}"
+    );
+    assert!(
+        !formatted.contains("~tuple("),
+        "reintroduced obsolete constructor: {formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }

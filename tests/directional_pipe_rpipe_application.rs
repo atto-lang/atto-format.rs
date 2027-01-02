@@ -74,8 +74,14 @@ return;
 }
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("  readable\n    pipe transform\n    pipe writable;"), "{output}");
-    assert!(output.contains("  writable\n    rpipe transform\n    rpipe readable;"), "{output}");
+    assert!(
+        output.contains("  readable\n    pipe transform\n    pipe writable;"),
+        "{output}"
+    );
+    assert!(
+        output.contains("  writable\n    rpipe transform\n    rpipe readable;"),
+        "{output}"
+    );
     assert!(!output.contains("readable rpipe transform"), "{output}");
     assert!(!output.contains("writable pipe transform"), "{output}");
 }
@@ -141,7 +147,10 @@ val answer = transform_result
 }
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("  val answer = transform_result\n    <| pending;"), "{output}");
+    assert!(
+        output.contains("  val answer = transform_result\n    <| pending;"),
+        "{output}"
+    );
     assert!(output.contains("  ^ answer;"), "{output}");
 }
 
@@ -163,7 +172,10 @@ pending;
         "pending;",
         "^ result;",
     ] {
-        assert!(output.contains(marker), "lost one-shot pipe piece {marker}: {output}");
+        assert!(
+            output.contains(marker),
+            "lost one-shot pipe piece {marker}: {output}"
+        );
     }
     assert!(!output.contains("rpipe"), "{output}");
 }
@@ -181,9 +193,15 @@ rpipe source;
 }
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("^ transform_result\n    <| pending;"), "{output}");
+    assert!(
+        output.contains("^ transform_result\n    <| pending;"),
+        "{output}"
+    );
     assert!(!output.contains("^ transform_result;\n"), "{output}");
-    assert!(output.contains("return sink\n    rpipe transform\n    rpipe source;"), "{output}");
+    assert!(
+        output.contains("return sink\n    rpipe transform\n    rpipe source;"),
+        "{output}"
+    );
     assert!(!output.contains("return sink;\n"), "{output}");
 }
 
@@ -201,7 +219,10 @@ return 0;
     let output = fixed_point(source);
     assert!(output.contains("  rpipe = 5;\n"), "{output}");
     assert!(output.contains("  rpipe(6);\n"), "{output}");
-    assert!(output.contains("  return rpipe;\n  rpipe = 7;\n"), "{output}");
+    assert!(
+        output.contains("  return rpipe;\n  rpipe = 7;\n"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -216,8 +237,14 @@ fn quoted_text_comments_generics_and_mixed_direction_are_not_rewritten() {
 "#;
     let output = fixed_point(source);
     assert!(output.contains(r#""rpipe pipe |> <| << >>""#), "{output}");
-    assert!(output.contains("source pipe transform rpipe sink"), "{output}");
-    assert!(output.contains("Map<string, Array<int>> nested"), "{output}");
+    assert!(
+        output.contains("source pipe transform rpipe sink"),
+        "{output}"
+    );
+    assert!(
+        output.contains("Map<string, Array<int>> nested"),
+        "{output}"
+    );
     assert_eq!(output.matches("rpipe sink").count(), 1, "{output}");
     // Mixed direction is rejected by the proposed compiler contract,
     // not made valid by a source-only formatter.
@@ -257,8 +284,14 @@ fn literal_or_comment_operator_text_must_not_continue_a_return() {
 }
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("  return \"literal <| rpipe |>\";"), "{output}");
-    assert!(output.contains("  // rpipe source <| transformed"), "{output}");
+    assert!(
+        output.contains("  return \"literal <| rpipe |>\";"),
+        "{output}"
+    );
+    assert!(
+        output.contains("  // rpipe source <| transformed"),
+        "{output}"
+    );
     assert!(output.contains("  return \"finished\";"), "{output}");
 }
 
@@ -284,18 +317,42 @@ fn four_repository_sha_identical_directional_sources_round_trip_without_rewrite(
     // Same exact original .atto byte blobs committed to Java, LLVM, .NET,
     // and formatter. Failing compiler sources must remain failing sources.
     let source_set = [
-        ("forward", include_str!("fixtures/directional-parity/directional-value-forward-v1.atto")),
-        ("reverse", include_str!("fixtures/directional-parity/directional-value-reverse-v1.atto")),
-        ("mixed", include_str!("fixtures/directional-parity/directional-value-mixed-reject.atto")),
-        ("rpipe", include_str!("fixtures/directional-parity/directional-actor-rpipe-reject.atto")),
-        ("identifier", include_str!("fixtures/directional-parity/directional-rpipe-contextual-name.atto")),
+        (
+            "forward",
+            include_str!("fixtures/directional-parity/directional-value-forward-v1.atto"),
+        ),
+        (
+            "reverse",
+            include_str!("fixtures/directional-parity/directional-value-reverse-v1.atto"),
+        ),
+        (
+            "mixed",
+            include_str!("fixtures/directional-parity/directional-value-mixed-reject.atto"),
+        ),
+        (
+            "rpipe",
+            include_str!("fixtures/directional-parity/directional-actor-rpipe-reject.atto"),
+        ),
+        (
+            "identifier",
+            include_str!("fixtures/directional-parity/directional-rpipe-contextual-name.atto"),
+        ),
     ];
     for (name, original) in source_set {
         let formatted = fixed_point(original);
         match name {
-            "forward" => assert!(formatted.contains("20 |> increment |> twice"), "{formatted}"),
-            "reverse" => assert!(formatted.contains("twice <| increment <| 20"), "{formatted}"),
-            "mixed" => assert!(formatted.contains("20 |> increment <| twice"), "{formatted}"),
+            "forward" => assert!(
+                formatted.contains("20 |> increment |> twice"),
+                "{formatted}"
+            ),
+            "reverse" => assert!(
+                formatted.contains("twice <| increment <| 20"),
+                "{formatted}"
+            ),
+            "mixed" => assert!(
+                formatted.contains("20 |> increment <| twice"),
+                "{formatted}"
+            ),
             "rpipe" => assert!(formatted.contains("4 rpipe 2"), "{formatted}"),
             "identifier" => assert!(formatted.contains("val int rpipe = 42"), "{formatted}"),
             _ => unreachable!(),

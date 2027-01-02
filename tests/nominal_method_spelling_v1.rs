@@ -35,7 +35,19 @@ pub fnc main(): int { return 42; }
     for name in ["area", "name", "get"] {
         assert!(!got.contains(&format!("fnc {name}(")), "{got}");
     }
-    for expected in ["area() => int;", "name() => string;", "mtd size()", "mtd label()", "mtd other()", "static fnc make(", "fnc run() => int;", "fnc make() => int;", "pub fnc run(", "pub mtd (C self) outside(", "pub fnc main("] {
+    for expected in [
+        "area() => int;",
+        "name() => string;",
+        "mtd size()",
+        "mtd label()",
+        "mtd other()",
+        "static fnc make(",
+        "fnc run() => int;",
+        "fnc make() => int;",
+        "pub fnc run(",
+        "pub mtd (C self) outside(",
+        "pub fnc main(",
+    ] {
         assert!(got.contains(expected), "missing {expected}: {got}");
     }
     assert_eq!(format_source(&got).unwrap(), got);
@@ -61,8 +73,16 @@ fn braced_method_signatures_keep_comments_and_explicit_mtd() {
 fn obsolete_method_introducer_is_not_rewritten() {
     for kind in ["class", "actor", "struct", "interface", "trait"] {
         let source = format!("define {kind} C as\n  method ping(): int;\nend\n");
-        for result in [format_source(&source), oreslang_format::format_source_with_mtd(&source)] {
-            assert!(result.unwrap_err().message().contains("obsolete method introducer"));
+        for result in [
+            format_source(&source),
+            oreslang_format::format_source_with_mtd(&source),
+        ] {
+            assert!(
+                result
+                    .unwrap_err()
+                    .message()
+                    .contains("obsolete method introducer")
+            );
         }
     }
     let source = "define class C as\n  mtd method(): int { return 42; }\nend\n";

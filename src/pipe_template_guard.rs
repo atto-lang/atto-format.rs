@@ -98,7 +98,10 @@ fn scan_code(source: &[u8], at: &mut usize, depth: usize, hole: bool) -> Result<
         }
         if starts(source, *at, b"//") {
             *at += 2;
-            while source.get(*at).is_some_and(|b| !matches!(*b, b'\r' | b'\n')) {
+            while source
+                .get(*at)
+                .is_some_and(|b| !matches!(*b, b'\r' | b'\n'))
+            {
                 *at += 1;
             }
         } else if starts(source, *at, b"/*") {
@@ -114,7 +117,10 @@ fn scan_code(source: &[u8], at: &mut usize, depth: usize, hole: bool) -> Result<
             while source.get(*at) == Some(&b'|') {
                 *at += 1;
             }
-            if source.get(*at).is_some_and(|b| matches!(*b, b'"' | b'\'' | 0x60)) {
+            if source
+                .get(*at)
+                .is_some_and(|b| matches!(*b, b'"' | b'\'' | 0x60))
+            {
                 return Err(start);
             }
         } else if hole && b == b'{' {

@@ -22,13 +22,28 @@ pub define fnc entry() -> int {
 }
 "#;
     let formatted = format_source(input).unwrap();
-    assert!(formatted.contains("define pub class Cart as"), "{formatted}");
+    assert!(
+        formatted.contains("define pub class Cart as"),
+        "{formatted}"
+    );
     assert!(formatted.contains("  pub new() -> Cart {"), "{formatted}");
     assert!(!formatted.contains("pub define fnc"), "{formatted}");
-    assert!(!formatted.contains("define pub fnc checkout"), "{formatted}");
-    assert!(formatted.contains("define module Helpers as"), "{formatted}");
-    assert!(formatted.contains("  pub fnc ping() -> int {"), "{formatted}");
-    assert!(formatted.contains("define pub fnc entry() -> int {"), "{formatted}");
+    assert!(
+        !formatted.contains("define pub fnc checkout"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("define module Helpers as"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("  pub fnc ping() -> int {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("define pub fnc entry() -> int {"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     assert!(is_formatted(&formatted).unwrap());
 }
@@ -44,9 +59,18 @@ fn declaration_scope_is_not_expression_scope() {
 end
 "#;
     let formatted = format_source(input).unwrap();
-    assert!(formatted.contains("  pub new() -> Example {"), "{formatted}");
-    assert!(formatted.contains("\"pub define fnc fake()\""), "{formatted}");
-    assert!(formatted.contains("// pub define fnc fake()"), "{formatted}");
+    assert!(
+        formatted.contains("  pub new() -> Example {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("\"pub define fnc fake()\""),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("// pub define fnc fake()"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -59,7 +83,10 @@ fn commented_or_invalid_prefixes_are_not_reinterpreted() {
 end
 "#;
     let formatted = format_source(input).unwrap();
-    assert!(formatted.contains("pub /* keep */ define fnc new()"), "{formatted}");
+    assert!(
+        formatted.contains("pub /* keep */ define fnc new()"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -70,7 +97,10 @@ fn end_delimited_root_define_callable_closes_without_phantom_frame() {
         "pub define fnc answer() -> int ::\n  return 42;\nend\n",
     ] {
         let formatted = format_source(source).expect("end-delimited declaration must format");
-        assert!(formatted.starts_with("define pub fnc answer() -> int ::"), "{formatted}");
+        assert!(
+            formatted.starts_with("define pub fnc answer() -> int ::"),
+            "{formatted}"
+        );
         assert!(formatted.trim_end().ends_with("end"), "{formatted}");
         assert_eq!(format_source(&formatted).unwrap(), formatted);
     }
@@ -90,7 +120,10 @@ fn malformed_nested_type_is_not_repaired_into_plausible_source() {
 fn nested_define_removal_preserves_modifier_conflicts_and_literal_payloads() {
     let source = "define module Example as\n  pub define fnc run() -> string {\n    return \"define pub fnc from_string()\";\n  }\n  define pub pub fnc bad() -> void {\n    return;\n  }\nend\n";
     let formatted = format_source(source).unwrap();
-    assert!(formatted.contains("return \"define pub fnc from_string()\";"), "{formatted}");
+    assert!(
+        formatted.contains("return \"define pub fnc from_string()\";"),
+        "{formatted}"
+    );
     // Do not silently collapse duplicate visibility into a valid declaration.
     assert!(formatted.contains("pub pub fnc bad()"), "{formatted}");
 }

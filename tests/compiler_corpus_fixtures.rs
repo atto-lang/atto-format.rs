@@ -19,17 +19,14 @@ use std::path::Path;
 use oreslang_format::{format_source, is_formatted};
 
 fn corpus(dir: &str) -> Vec<(String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(dir);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(dir);
     let mut cases: Vec<(String, String)> = fs::read_dir(&root)
         .unwrap_or_else(|e| panic!("{} must exist: {e}", root.display()))
         .map(|entry| {
             let path = entry.unwrap().path();
-            let name = path
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .to_string();
+            let name = path.file_name().unwrap().to_str().unwrap().to_string();
             let source = fs::read_to_string(&path).unwrap();
             (name, source)
         })
@@ -40,8 +37,8 @@ fn corpus(dir: &str) -> Vec<(String, String)> {
 }
 
 fn assert_accepted_at_a_fixed_point(name: &str, source: &str) {
-    let out = format_source(source)
-        .unwrap_or_else(|e| panic!("{name}: expected acceptance, got {e:?}"));
+    let out =
+        format_source(source).unwrap_or_else(|e| panic!("{name}: expected acceptance, got {e:?}"));
     assert!(
         is_formatted(&out).unwrap(),
         "{name}: formatter output must report formatted"
@@ -58,8 +55,7 @@ fn negative_cases_either_refuse_with_named_problem_or_stay_at_a_fixed_point() {
             // point at the offending line (the same rejection the legacy
             // `.ores` round-trip copy relies on).
             "invalid_callable_as.ores" => {
-                let err = format_source(&source)
-                    .expect_err("retired `as` body must be rejected");
+                let err = format_source(&source).expect_err("retired `as` body must be rejected");
                 assert_eq!(err.line(), 1, "error must name the first line");
                 assert!(
                     err.message().contains("cannot use 'as'"),
@@ -70,8 +66,8 @@ fn negative_cases_either_refuse_with_named_problem_or_stay_at_a_fixed_point() {
             // Unterminated brace block: refused with the unterminated-block
             // diagnostic anchored inside the file.
             "unclosed_callable.ores" => {
-                let err = format_source(&source)
-                    .expect_err("unterminated `{` block must be rejected");
+                let err =
+                    format_source(&source).expect_err("unterminated `{` block must be rejected");
                 assert!(
                     err.message().contains("unterminated"),
                     "error must name the unclosed block, got: {}",
