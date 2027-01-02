@@ -744,6 +744,54 @@ pub fn format_source_with_mtd(source: &str) -> Result<String, FormatError> {
     format_source_impl(source, true)
 }
 
+/// Opt-in label spelling. Preserve comments, quoted data, shorthand, comparisons,
+/// and complex contexts that cannot be identified as simple bare arguments.
+pub fn format_source_with_named_colons(source: &str, insert_mtd: bool) -> Result<String, FormatError> {
+    let formatted = format_source_impl(source, insert_mtd)?;
+    let named = bare_invocation_guard::named_lines(&formatted);
+    let mut lex = LexState::default();
+    let mut output = String::with_capacity(formatted.len());
+    for (index, line) in formatted.split_inclusive('\n').enumerate() {
+        let initial = lex;
+        let visible = scan_visible(line, &mut lex);
+        let number = index + 1;
+        let continuation = named.arguments.contains(&number);
+        let mut from = 0;
+        if (continuation || named.heads.contains(&number))
+            && !visible.iter().any(|c| "()[]{}?,|".contains(*c))
+            && !visible.iter().collect::<String>().trim_end().trim_end_matches(';').contains(';')
+        {
+            // Word spans use byte offsets in the original line. The visible
+            // token buffer shortens comments and strings, so never slice by it.
+            let words = visible_word_spans(line, initial);
+            let skip = if continuation { 0 } else {
+                match words.first().map(|w| &line[w.start..w.end]) {
+                    Some("val" | "const" | "let") => 3,
+                    Some("return") => 2,
+                    _ => 1,
+                }
+            };
+            for word in words.iter().skip(skip) {
+                let token = &line[word.start..word.end];
+                if !token.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    || !(word.start == 0 || line[..word.start].ends_with([' ', '\t'])) {
+                    continue;
+                }
+                let rest = line[word.end..].trim_start_matches([' ', '\t']);
+                let Some(value) = rest.strip_prefix('=') else { continue };
+                if value.starts_with(['=', '>']) { continue; }
+                let value = value.trim_start_matches([' ', '\t']);
+                if value.trim().is_empty() || value.starts_with([';', '/']) { continue; }
+                output.push_str(&line[from..word.end]);
+                output.push_str(": ");
+                from = line.len() - value.len();
+            }
+        }
+        output.push_str(&line[from..]);
+    }
+    Ok(output)
+}
+
 // Validate original code before any normalizer can repair invalid syntax.
 fn normalize_bang_keywords(source: &str) -> Result<String, FormatError> {
     let mut out = String::with_capacity(source.len());

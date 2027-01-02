@@ -8,6 +8,17 @@ There is deliberately **one format and no style configuration**. The same Rust
 library powers the CLI, so editor integrations, CI, and local development use
 identical behavior.
 
+## Bare named calls
+
+Ordinary formatting keeps the chosen separator. For a one-time migration,
+run `oresfmt --named-colons --dry-run src` to preview changes. Use
+`--named-colons --write` to apply them under the usual write checks.
+
+For example, `connect host="api.com" :port` becomes
+`connect host: "api.com" :port`. The migration preserves shorthand,
+literal contents and comments. It skips nested and ambiguous expressions.
+It also accepts stdin, so `oresfmt --named-colons -` can preview a selection.
+
 ## Return-type-first callable declarations (draft)
 
 Both `<-` and `•` introduce a named callable with its return type first.
