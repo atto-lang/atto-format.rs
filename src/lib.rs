@@ -848,6 +848,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
     let normalized = inline_blocks::normalize(&normalized);
     let normalized = keyword_blocks::normalize(&normalized);
     let normalized = exception_bang::canonicalize(&normalized);
+    let named = bare_invocation_guard::named_lines(&normalized);
     let mut out: Vec<String> = Vec::new();
     let mut indent = 0usize;
     let mut block_comment_indent_shift = 0isize;
@@ -1353,7 +1354,7 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
             );
         let current_indent = display_indent
             .saturating_sub(usize::from(protocol_header_as) * INDENT.len())
-            + continuation_levels * INDENT.len();
+            + (continuation_levels + usize::from(named.arguments.contains(&line_no))) * INDENT.len();
         let annotation_line = structural.starts_with('@');
         // A callable whose parameter list is already expanded one-per-line
         // begins with `name(`; it must receive the same separation as the

@@ -624,6 +624,7 @@ fn split_keyword_blocks(source: &str) -> String {
 }
 
 fn terminate_simple_returns(source: &str) -> String {
+    let named = crate::bare_invocation_guard::named_lines(source);
     let mut output = String::with_capacity(source.len());
     let mut lex = LexState::default();
     let lines: Vec<&str> = source.split('\n').collect();
@@ -705,7 +706,7 @@ fn terminate_simple_returns(source: &str) -> String {
                 && parens == 0
                 && brackets == 0);
 
-        if definitely_complete {
+        if definitely_complete && !named.heads.contains(&(index + 1)) {
             let at = code.len();
             output.push_str(&line[..at]);
             output.push(';');
