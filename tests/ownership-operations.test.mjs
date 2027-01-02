@@ -29,7 +29,9 @@ test('long lifetime binder canonicalizes with identity-safe generic syntax', () 
      'fnc f<lt! a, T>(Borrow<T, lt=a> x) {}'],
     ['lifetime! a;\nlifetime! _my_lifetime2;',
      'lt! a;\nlt! _my_lifetime2;'],
-    ['fnc f<lifetime!a>() {}', 'fnc f<lt!a>() {}'],
+    ['fnc f<lifetime!a>() {}', 'fnc f<lifetime!a>() {}'],
+    ['fnc f<lifetime!/* gap */a>() {}', 'fnc f<lifetime!/* gap */a>() {}'],
+    ['fnc f<lifetime!\u00a0a>() {}', 'fnc f<lifetime!\u00a0a>() {}'],
   ]) {
     assert.equal(normalize(input), expected);
     assert.equal(normalize(expected), expected);
