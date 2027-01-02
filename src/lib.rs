@@ -1265,6 +1265,9 @@ fn format_source_impl(source: &str, insert_mtd: bool) -> Result<String, FormatEr
                 && signature_context
                 && structural.trim_end().ends_with(';'));
         let mtd_header = mtd_method_start(&content, lex).is_some();
+        if callable_body || callable_signature || generator_header || mtd_header {
+            reject_signature_operators(&content, lex, line_no)?;
+        }
         if (callable_body || callable_signature) && !generator_header && !mtd_header {
             content = canonicalize_callable_parameter_order(&content, lex);
         }
@@ -4750,6 +4753,25 @@ fn mtd_has_braced_body_arrow(method: &str) -> bool {
     };
     let return_head = tail[..body].trim();
     return_head.starts_with(':') && return_head.ends_with("->")
+}
+
+// Diagnose before reordering. Rewriting a take as mut or rebind requires
+// knowing what the function body does with the argument.
+fn reject_signature_operators(line: &str, initial: LexState, row: usize) -> Result<(), FormatError> {
+    let Some((open, close)) = callable_parameter_bounds(line, line.len(), initial) else {
+        return Ok(());
+    };
+    let params = code_with_literal_placeholders(&line[open + 1..close], LexState::default());
+    for part in split_top_level_parameters(&params).unwrap_or_default() {
+        let head = part.split('=').next().unwrap_or_default();
+        let ty = top_level_parameter_colon(head).map_or(head, |i| &head[i + 1..]);
+        let first = ty.split_whitespace().find(|w| !matches!(*w, "byval" | "mut" | "rebind"));
+        if matches!(first, Some("borrow!" | "take!" | "share!" | "copy!" | "copy!!" | "move!")) {
+            return Err(FormatError::new(row,
+                "E_SIGNATURE: ownership operators belong at calls. Use a plain parameter, mut, rebind or rebind mut"));
+        }
+    }
+    Ok(())
 }
 
 fn canonicalize_callable_parameter_order(line: &str, initial: LexState) -> String {
