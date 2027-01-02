@@ -8,7 +8,7 @@ fn package_shorthand_and_explicit_alias_remain_canonical_and_idempotent() {
         "import pkg 'z';",
         "import pkg 'core.telemetry' as t;",
         "import module math from pkg 'utils';",
-        "import * as helpers from './helpers.atto';"
+        "import * as helpers from './helpers.atto';",
     ] {
         assert!(once.contains(form), "{form} changed: {once}");
     }
@@ -17,13 +17,20 @@ fn package_shorthand_and_explicit_alias_remain_canonical_and_idempotent() {
 
 #[test]
 fn pure_unused_package_import_is_disabled_only_when_binding_is_unreferenced() {
-    let unreferenced = "import pkg 'z'; // oresfmt: pure-import\npub fnc main(): void { return; }\n";
+    let unreferenced =
+        "import pkg 'z'; // oresfmt: pure-import\npub fnc main(): void { return; }\n";
     let out = format_source(unreferenced).unwrap();
-    assert!(out.contains("// import pkg 'z'; // oresfmt: pure-import"), "{out}");
+    assert!(
+        out.contains("// import pkg 'z'; // oresfmt: pure-import"),
+        "{out}"
+    );
 
     let referenced = "import pkg 'z'; // oresfmt: pure-import\npub fnc main(): void { z.math.square(7); return; }\n";
     let out = format_source(referenced).unwrap();
-    assert!(out.contains("import pkg 'z'; // oresfmt: pure-import"), "{out}");
+    assert!(
+        out.contains("import pkg 'z'; // oresfmt: pure-import"),
+        "{out}"
+    );
     assert!(!out.contains("// import pkg 'z';"), "{out}");
 }
 
@@ -42,9 +49,10 @@ fn invalid_or_unsupported_package_names_are_never_silently_removed() {
         "import pkg 'core..math';",
         "import pkg '';",
         "import pkg z;",
-        "import pkg '+/math';"
+        "import pkg '+/math';",
     ] {
-        let source = format!("{import} // oresfmt: pure-import\npub fnc main(): void {{ return; }}\n");
+        let source =
+            format!("{import} // oresfmt: pure-import\npub fnc main(): void {{ return; }}\n");
         let out = format_source(&source).unwrap();
         assert!(!out.contains(&format!("// {import}")), "{out}");
     }
@@ -52,10 +60,13 @@ fn invalid_or_unsupported_package_names_are_never_silently_removed() {
 
 #[test]
 fn mixed_static_imports_keep_original_order() {
-    let source = "import pkg 'z';\nimport * as x from './relative-file.atto';\nimport pkg 'utils' as u;\n";
+    let source =
+        "import pkg 'z';\nimport * as x from './relative-file.atto';\nimport pkg 'utils' as u;\n";
     let out = format_source(source).unwrap();
     let a = out.find("import pkg 'z';").unwrap();
-    let b = out.find("import * as x from './relative-file.atto';").unwrap();
+    let b = out
+        .find("import * as x from './relative-file.atto';")
+        .unwrap();
     let c = out.find("import pkg 'utils' as u;").unwrap();
     assert!(a < b && b < c, "{out}");
 }

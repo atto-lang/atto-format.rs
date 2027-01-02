@@ -44,6 +44,9 @@ fn lambda_markers_inside_strings_and_comments_are_not_transformed() {
 }
 "#;
     let output = fixed_point(src);
-    assert!(output.contains("// Rejected language shorthand: & &1.active / _1.name"), "{output}");
+    assert!(
+        output.contains("// Rejected language shorthand: & &1.active / _1.name"),
+        "{output}"
+    );
     assert!(output.contains(r#""|x| -> x + 1; & &1.name""#), "{output}");
 }

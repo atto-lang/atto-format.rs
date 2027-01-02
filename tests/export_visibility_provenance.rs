@@ -11,8 +11,11 @@ fn preserves_explicit_private_export_provenance() {
         for directive in ["export pub Foo;", "export pub[pkg] class Foo;"] {
             for forward in [true, false] {
                 let decl = format!("{header}\nend\n");
-                let src = if forward { format!("{directive}\n{decl}") }
-                    else { format!("{decl}{directive}\n") };
+                let src = if forward {
+                    format!("{directive}\n{decl}")
+                } else {
+                    format!("{decl}{directive}\n")
+                };
                 let got = format_source(&src).expect("format");
                 assert!(got.contains(canonical), "lost explicit private: {got}");
                 assert!(got.contains(directive), "changed export scope: {got}");

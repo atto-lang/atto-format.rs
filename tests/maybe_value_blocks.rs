@@ -47,7 +47,11 @@ return;
 "#;
     let formatted = format_source(source).unwrap();
     assert!(formatted.contains("\n  do maybe\n    Ok(value) ?= fetch();"));
-    assert!(formatted.contains("\n    if ready then\n      observe(value);\n    else\n      warn();\n    fi\n"));
+    assert!(
+        formatted.contains(
+            "\n    if ready then\n      observe(value);\n    else\n      warn();\n    fi\n"
+        )
+    );
     assert!(formatted.contains("\n  else\n    Err(reason) -> {"));
     assert!(formatted.contains("\n  end\n  return;"));
     assert_eq!(format_source(&formatted).unwrap(), formatted);

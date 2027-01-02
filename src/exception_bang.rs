@@ -41,10 +41,7 @@ pub(super) fn canonicalize(source: &str) -> String {
                         && !line[..previous.start].trim_end().ends_with('.')
                         && line[previous.end..span.start].trim().is_empty()
                 });
-            if !boundary
-                || prefix.ends_with('.')
-                || prefix.ends_with('#')
-                || prefix.ends_with('@')
+            if !boundary || prefix.ends_with('.') || prefix.ends_with('#') || prefix.ends_with('@')
             {
                 continue;
             }
@@ -106,7 +103,8 @@ panic new Error();
 
     #[test]
     fn handles_inline_statement_boundaries_without_changing_logical_not() {
-        let source = "if ready then throw new Error(); fi\nbegin raise new Error();\nthrow !error;\n";
+        let source =
+            "if ready then throw new Error(); fi\nbegin raise new Error();\nthrow !error;\n";
         let result = canonicalize(source);
         assert!(result.contains("then throw! new Error();"));
         assert!(result.contains("begin raise! new Error();"));

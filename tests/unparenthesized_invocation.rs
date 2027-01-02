@@ -45,8 +45,10 @@ fn unterminated_bare_call_is_not_silently_repaired() {
         "foo 4, 5 // ;",
         "foo 4, 5\nbar 8;",
     ] {
-        assert!(format_source(&wrapped(statement)).is_err(),
-            "accepted missing terminator: {statement}");
+        assert!(
+            format_source(&wrapped(statement)).is_err(),
+            "accepted missing terminator: {statement}"
+        );
     }
     assert!(format_source("foo 4, 5").is_err());
 }
@@ -54,8 +56,10 @@ fn unterminated_bare_call_is_not_silently_repaired() {
 #[test]
 fn ambiguous_nested_bare_calls_are_rejected() {
     for statement in ["foo bar 4, 5;", "foo(bar 4, 5);", "foo 4,, 5;"] {
-        assert!(format_source(&wrapped(statement)).is_err(),
-            "accepted ambiguous or malformed call: {statement}");
+        assert!(
+            format_source(&wrapped(statement)).is_err(),
+            "accepted ambiguous or malformed call: {statement}"
+        );
     }
 }
 

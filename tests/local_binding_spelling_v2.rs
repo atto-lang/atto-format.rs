@@ -25,9 +25,15 @@ fn local_binding_forms_keep_qualifiers_and_cast_position() {
         // Every test input is one ordinary declaration, with no whitespace
         // inside its string literal. Ignore layout only, not token spelling.
         let compact: String = form.chars().filter(|c| !c.is_whitespace()).collect();
-        assert!(formatted.lines().any(|line| {
-            line.chars().filter(|c| !c.is_whitespace()).collect::<String>() == compact
-        }), "declaration changed: {form} => {formatted}");
+        assert!(
+            formatted.lines().any(|line| {
+                line.chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+                    == compact
+            }),
+            "declaration changed: {form} => {formatted}"
+        );
         assert_eq!(format_source(&formatted).unwrap(), formatted, "{form}");
     }
 }
@@ -58,7 +64,10 @@ fn local_const_sigils_have_one_space_and_keep_redundant_mut() {
     for (input, expected) in forms {
         let source = format!("fnc main(): int {{\n  {input}\n  return 42;\n}}\n");
         let formatted = format_source(&source).expect(input);
-        assert!(formatted.lines().any(|line| line.trim() == expected), "{input}: {formatted}");
+        assert!(
+            formatted.lines().any(|line| line.trim() == expected),
+            "{input}: {formatted}"
+        );
         assert_eq!(format_source(&formatted).unwrap(), formatted, "{input}");
     }
 }
@@ -74,7 +83,12 @@ fnc main(): int {
 }
 "#;
     let formatted = format_source(source).unwrap();
-    for expected in ["@deprecated", "// @x = 42;", "/* @mut x = 42; */", "const text = \"@x = 42;\";"] {
+    for expected in [
+        "@deprecated",
+        "// @x = 42;",
+        "/* @mut x = 42; */",
+        "const text = \"@x = 42;\";",
+    ] {
         assert!(formatted.contains(expected), "{formatted}");
     }
     assert_eq!(format_source(&formatted).unwrap(), formatted);
