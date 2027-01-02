@@ -93,3 +93,23 @@ fn compact_nested_owner_closes_before_borrowed_return() {
     assert!(formatted.contains("new Child(); end"));
     assert!(format_source(&src.replace("Parent as pub let Child child = new Child(); end", "Parent as\n  pub let Child child = new Child();")).is_err());
 }
+
+#[test]
+fn compact_constructor_field_closes_before_borrowed_return() {
+    for qualifier in ["let", "let mut", "val", "val mut"] {
+        let field = format!("pub {qualifier} Child child;");
+        let src = format!(
+            "define class Child as pub let int value = 21; end\n\
+             define class Parent as {field} end\n\
+             fnc child(Parent p): Borrow<Child> {{ return p.child; }}\n"
+        );
+        let out = format_source(&src).unwrap();
+        assert!(out.contains(&format!("{field} end\nfnc child")), "{out}");
+        assert_eq!(format_source(&out).unwrap(), out);
+        assert!(format_source(&src.replace(&format!("{field} end"), &field)).is_err());
+    }
+    for malformed in ["let mut child;", "let Child child", "let Child ;", "let Child bad-name;"] {
+        let src = format!("define class Parent as pub {malformed} end\n");
+        assert!(format_source(&src).is_err(), "{src}");
+    }
+}
