@@ -114,12 +114,18 @@ fn explicit_ternary_aggregates_and_arm_results_keep_their_categories() {
 "#;
     let formatted = format_source(source).unwrap();
     assert!(formatted.contains("if ready do"), "{formatted}");
-    assert!(formatted.contains("return if ready then 42 else 7 fi"), "{formatted}");
+    assert!(
+        formatted.contains("return if ready then 42 else 7 fi"),
+        "{formatted}"
+    );
     assert!(formatted.contains("struct{status: 42}"), "{formatted}");
     assert!(formatted.contains("Record.of(status: 42)"), "{formatted}");
     assert!(formatted.contains("struct{}"), "{formatted}");
     assert!(formatted.contains("Record.of()"), "{formatted}");
-    assert!(formatted.contains("return Record.of(status: 42);"), "{formatted}");
+    assert!(
+        formatted.contains("return Record.of(status: 42);"),
+        "{formatted}"
+    );
     assert!(formatted.contains("^ Record.of(status: 7);"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }

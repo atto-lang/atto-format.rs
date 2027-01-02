@@ -21,8 +21,15 @@ fn canonicalizes_spaced_and_legacy_ownership_prefixes() {
     ] {
         let source = format!("fnc f(): int {{\n  return {input};\n}}\n");
         let output = format_source(&source).expect(input);
-        assert!(output.contains(&format!("return {expected};")), "{input}: {output}");
-        assert_eq!(format_source(&output).unwrap(), output, "idempotence {input}");
+        assert!(
+            output.contains(&format!("return {expected};")),
+            "{input}: {output}"
+        );
+        assert_eq!(
+            format_source(&output).unwrap(),
+            output,
+            "idempotence {input}"
+        );
         assert!(is_formatted(&output).unwrap(), "canonical {input}");
     }
 }
@@ -40,12 +47,16 @@ fn does_not_turn_ordinary_comparisons_or_negation_into_ownership_ops() {
     assert!(unicode_neq.contains("copy!eq é;"), "{unicode_neq}");
     assert!(!unicode_neq.contains("copy! eq é;"), "{unicode_neq}");
     assert!(output.contains("return !foo;"), "{output}");
-    let mutable_comparison = format_source(
-        "fnc f(): bool {\n  return mut borrow!eq foo;\n}\n").unwrap();
-    assert!(mutable_comparison.contains("mut borrow!eq foo;"),
-            "{mutable_comparison}");
-    assert!(!mutable_comparison.contains("borrow! mut eq foo;"),
-            "{mutable_comparison}");
+    let mutable_comparison =
+        format_source("fnc f(): bool {\n  return mut borrow!eq foo;\n}\n").unwrap();
+    assert!(
+        mutable_comparison.contains("mut borrow!eq foo;"),
+        "{mutable_comparison}"
+    );
+    assert!(
+        !mutable_comparison.contains("borrow! mut eq foo;"),
+        "{mutable_comparison}"
+    );
 }
 
 #[test]
@@ -86,7 +97,10 @@ fn dense_prefixes_format_linearly_without_losing_tokens() {
     let source = format!("fnc f(): int {{\n  return {old};\n}}\n");
     let result = format_source(&source).unwrap();
     assert_eq!(result.matches("borrow! mut ").count(), 256);
-    assert!(result.contains(&format!("return {}foo;", "borrow! mut ".repeat(256))), "{result}");
+    assert!(
+        result.contains(&format!("return {}foo;", "borrow! mut ".repeat(256))),
+        "{result}"
+    );
     assert_eq!(format_source(&result).unwrap(), result);
 }
 

@@ -75,19 +75,22 @@ fn preserve_callback_arguments_and_infix_operators() {
 
 #[test]
 fn lambda_like_text_inside_string_or_comment_is_not_rewritten() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     // -> { } || { } { ->
     const text = "-> { } || { } { ->";
     return 42;
 }
-"#);
+"#,
+    );
     assert!(out.contains("// -> { } || { } { ->"));
     assert!(out.contains(r#""-> { } || { } { ->""#));
 }
 
 #[test]
 fn preserve_all_five_explicit_result_annotation_styles() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     const a = |int x| : int -> x + 1;
     const b = |int x| => int -> x + 1;
     const c = |int x| -> <int> x + 1;
@@ -102,7 +105,8 @@ fn preserve_all_five_explicit_result_annotation_styles() {
     };
     return 42;
 }
-"#);
+"#,
+    );
     for marker in [
         "|int x| : int -> x + 1",
         "|int x| => int -> x + 1",
@@ -119,7 +123,8 @@ fn preserve_all_five_explicit_result_annotation_styles() {
 
 #[test]
 fn preserve_grouping_and_nested_callable_type_queries() {
-    let out = fixed_point(r#"denote type F = ((). -> String);
+    let out = fixed_point(
+        r#"denote type F = ((). -> String);
 denote type R = ReturnOf<F>;
 pub fnc main(): int {
     val a = -> (x + y);
@@ -131,7 +136,8 @@ pub fnc main(): int {
     val g = -> <(). -> int> (-> 42);
     return 42;
 }
-"#);
+"#,
+    );
     for marker in [
         "ReturnOf<F>",
         "-> (x + y)",
@@ -146,10 +152,10 @@ pub fnc main(): int {
     }
 }
 
-
 #[test]
 fn preserve_all_five_explicit_result_annotations() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     const a = |int x| : int -> x + 1;
     const b = |int x| => int -> x + 1;
     const c = |int x| -> <int> x + 1;
@@ -159,7 +165,8 @@ fn preserve_all_five_explicit_result_annotations() {
     };
     return 42;
 }
-"#);
+"#,
+    );
     for marker in [
         "const a = |int x| : int -> x + 1;",
         "const b = |int x| => int -> x + 1;",
@@ -173,7 +180,8 @@ fn preserve_all_five_explicit_result_annotations() {
 
 #[test]
 fn preserve_parenthesized_annotation_and_grouping_boundaries() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     const a = -> (int) 42;
     const b = -> (String) "foo";
     const c = -> (int) {
@@ -187,7 +195,8 @@ fn preserve_parenthesized_annotation_and_grouping_boundaries() {
     const j = -> <int> -42;
     return 42;
 }
-"#);
+"#,
+    );
     for marker in [
         "-> (int) 42;",
         r#"-> (String) "foo";"#,
@@ -205,7 +214,8 @@ fn preserve_parenthesized_annotation_and_grouping_boundaries() {
 
 #[test]
 fn preserve_typed_imperative_and_returnof_syntax() {
-    let out = fixed_point(r#"denote type R = ReturnOf<xyz>;
+    let out = fixed_point(
+        r#"denote type R = ReturnOf<xyz>;
 pub fnc main(): int {
     val a = -> (void) do if true then
         return;
@@ -215,17 +225,22 @@ pub fnc main(): int {
     fi;
     return 42;
 }
-"#);
-    for marker in ["denote type R = ReturnOf<xyz>;", "-> (void) do if true then", "-> <void> do if true then"] {
+"#,
+    );
+    for marker in [
+        "denote type R = ReturnOf<xyz>;",
+        "-> (void) do if true then",
+        "-> <void> do if true then",
+    ] {
         assert!(out.contains(marker), "missing {marker:?} in {out}");
     }
 }
 
-
 // atto-spec#458: syntax preservation only, not guest admission.
 #[test]
 fn preserve_unified_result_clauses() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     val a = |int x| (: int) -> x + 1;
     val b = |x: int| (=> int) -> x + 1;
     val c = || (: int) -> 42;
@@ -241,7 +256,8 @@ fn preserve_unified_result_clauses() {
     } as <int>;
     return 42;
 }
-"#);
+"#,
+    );
     // Whitespace layout can change, but not annotation spelling or placement.
     let compact: String = out.chars().filter(|c| !c.is_whitespace()).collect();
     for marker in [
@@ -263,7 +279,8 @@ fn preserve_unified_result_clauses() {
 
 #[test]
 fn preserve_result_arm_and_near_miss_boundaries() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     val r = (:);
     val s = (:v);
     val u = (.);
@@ -280,12 +297,19 @@ fn preserve_result_arm_and_near_miss_boundaries() {
     // (: int) (=> int) as <int>
     return 42;
 }
-"#);
+"#,
+    );
     let compact: String = out.chars().filter(|c| !c.is_whitespace()).collect();
     for marker in [
-        "valr=(:);", "vals=(:v);", "valu=(.);", "valt=(||);",
-        "valb=false||true;", "valc=a<b;", "vald=->(factory)(42);",
-        "vale=->(items)[0];", "on_asnwhenn>0(:int)->n,",
+        "valr=(:);",
+        "vals=(:v);",
+        "valu=(.);",
+        "valt=(||);",
+        "valb=false||true;",
+        "valc=a<b;",
+        "vald=->(factory)(42);",
+        "vale=->(items)[0];",
+        "on_asnwhenn>0(:int)->n,",
         "on_(=>int)->0,",
     ] {
         assert!(compact.contains(marker), "missing {marker:?} in {out}");
@@ -294,11 +318,11 @@ fn preserve_result_arm_and_near_miss_boundaries() {
     assert!(out.contains("// (: int) (=> int) as <int>"));
 }
 
-
 // atto-spec#458: owner-approved leading result spellings.
 #[test]
 fn preserve_leading_lambda_result_types() {
-    let out = fixed_point(r#"pub fnc main(): int {
+    let out = fixed_point(
+        r#"pub fnc main(): int {
     const a = <int> |int x| -> x * 2;
     const b = int • |int x| -> x * 2;
     val c = <List<int>> |x: int| -> [x, x * 2];
@@ -311,7 +335,8 @@ fn preserve_leading_lambda_result_types() {
     // int • |int x| -> x * 2
     return 42;
 }
-"#);
+"#,
+    );
     let compact: String = out.chars().filter(|c| !c.is_whitespace()).collect();
     for marker in [
         "consta=<int>|intx|->x*2;",

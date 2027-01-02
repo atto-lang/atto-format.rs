@@ -22,11 +22,19 @@ fn formats_all_four_return_first_function_spellings_with_two_spaces() {
 
 #[test]
 fn all_twelve_return_first_header_terminator_pairs_are_idempotent() {
-    for header in ["int <- foo()", "int• foo()", "fnc int <- foo()", "fnc int• foo()"] {
+    for header in [
+        "int <- foo()",
+        "int• foo()",
+        "fnc int <- foo()",
+        "fnc int• foo()",
+    ] {
         for closer in ["end", "end.", "end;"] {
             let input = format!("{header}\nbegin\n    return 42;\n{closer}\n");
             let once = format_source(&input).expect(&input);
-            assert!(once.contains(&format!("{header}\nbegin\n  return 42;\n{closer}")), "{once}");
+            assert!(
+                once.contains(&format!("{header}\nbegin\n  return 42;\n{closer}")),
+                "{once}"
+            );
             assert!(is_formatted(&once).expect("formatter self-check"));
             assert_eq!(format_source(&once).unwrap(), once);
         }
@@ -114,16 +122,23 @@ end.
 end
 "#;
     let got = format_source(input).unwrap();
-    assert!(got.contains("fnc Result<int, string> <- wrap<T>(T value)\nbegin\n  return Ok(42);\nend"), "{got}");
+    assert!(
+        got.contains("fnc Result<int, string> <- wrap<T>(T value)\nbegin\n  return Ok(42);\nend"),
+        "{got}"
+    );
     assert!(got.contains("  mtd int <- choose<T>(T value, int fallback = 2)\n  begin\n    return fallback;\n  end."), "{got}");
     assert_eq!(format_source(&got).unwrap(), got);
 }
 
 #[test]
 fn static_return_first_remains_fnc_not_mtd() {
-    let input = "define class Helpers as\nstatic fnc int <- utility()\nbegin\nreturn 42;\nend;\nend\n";
+    let input =
+        "define class Helpers as\nstatic fnc int <- utility()\nbegin\nreturn 42;\nend;\nend\n";
     let formatted = format_source(input).unwrap();
-    assert!(formatted.contains("  static fnc int <- utility()\n  begin\n    return 42;\n  end;"), "{formatted}");
+    assert!(
+        formatted.contains("  static fnc int <- utility()\n  begin\n    return 42;\n  end;"),
+        "{formatted}"
+    );
     assert!(!formatted.contains("static mtd"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
@@ -144,7 +159,10 @@ end
 "#;
     let got = format_source(input).unwrap();
     assert!(got.contains("fnc struct {value: int} <- shape()\nbegin // keep opener\n  return value;\nend. // keep closer"), "{got}");
-    assert!(got.contains("  mtd record {value: int}• current()\n  begin\n    return value;\n  end;"), "{got}");
+    assert!(
+        got.contains("  mtd record {value: int}• current()\n  begin\n    return value;\n  end;"),
+        "{got}"
+    );
     assert_eq!(format_source(&got).unwrap(), got);
 }
 
@@ -176,8 +194,16 @@ end;
 end
 "#;
     let formatted = format_source(src).unwrap();
-    assert!(formatted.contains("fnc int <- run(int n) throws Error\nbegin\n  return n;\nend"), "{formatted}");
-    assert!(formatted.contains("  mtd int <- use(int n = compute(1, 2)) raises(Error)\n  begin\n    return n;\n  end;"), "{formatted}");
+    assert!(
+        formatted.contains("fnc int <- run(int n) throws Error\nbegin\n  return n;\nend"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains(
+            "  mtd int <- use(int n = compute(1, 2)) raises(Error)\n  begin\n    return n;\n  end;"
+        ),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -196,10 +222,19 @@ end
 "#;
     let default = format_source(source).unwrap();
     assert!(default.contains("  int <- bare()\n  begin"), "{default}");
-    assert!(default.contains("  mtd int• explicit()\n  begin"), "{default}");
+    assert!(
+        default.contains("  mtd int• explicit()\n  begin"),
+        "{default}"
+    );
     let migrated = oreslang_format::format_source_with_mtd(source).unwrap();
-    assert!(migrated.contains("  mtd int <- bare()\n  begin"), "{migrated}");
-    assert!(migrated.contains("  mtd int• explicit()\n  begin"), "{migrated}");
+    assert!(
+        migrated.contains("  mtd int <- bare()\n  begin"),
+        "{migrated}"
+    );
+    assert!(
+        migrated.contains("  mtd int• explicit()\n  begin"),
+        "{migrated}"
+    );
     assert!(!migrated.contains("mtd mtd"), "{migrated}");
     assert_eq!(
         oreslang_format::format_source_with_mtd(&migrated).unwrap(),

@@ -1468,7 +1468,8 @@ end
 "#;
     let canonical = format_source(braced).unwrap();
     assert!(
-        canonical.contains("is MessagePatterns.Reset as m {") && !canonical.contains("on is MessagePatterns.Reset as m {"),
+        canonical.contains("is MessagePatterns.Reset as m {")
+            && !canonical.contains("on is MessagePatterns.Reset as m {"),
         "{canonical}"
     );
     assert!(
@@ -2286,15 +2287,22 @@ fn suspension_modifier_spellings_survive_rust_formatting() {
             "pub {spelling} fnc fetch(): int {{ return 42; }}\n// {spelling} fnc comment\n"
         );
         let formatted = format_source(&source).unwrap();
-        assert!(formatted.contains(&format!("pub {spelling} fnc fetch")), "{formatted}");
-        assert!(formatted.contains(&format!("// {spelling} fnc comment")), "{formatted}");
+        assert!(
+            formatted.contains(&format!("pub {spelling} fnc fetch")),
+            "{formatted}"
+        );
+        assert!(
+            formatted.contains(&format!("// {spelling} fnc comment")),
+            "{formatted}"
+        );
         assert_eq!(format_source(&formatted).unwrap(), formatted);
     }
 }
 
 #[test]
 fn dotted_module_headers_format_like_simple_ones() {
-    let expected = "define module foo.bar.baz as\n  pub fnc one() -> int {\n    return 1;\n  }\nend\n";
+    let expected =
+        "define module foo.bar.baz as\n  pub fnc one() -> int {\n    return 1;\n  }\nend\n";
     for header in ["define module foo.bar.baz", "define module foo.bar.baz as"] {
         let source = format!("{header}\npub fnc one() -> int {{\nreturn 1;\n}}\nend\n");
         assert_eq!(format_source(&source).unwrap(), expected);
@@ -2304,5 +2312,9 @@ fn dotted_module_headers_format_like_simple_ones() {
     assert_eq!(format_source(expected).unwrap(), expected);
     // Not a complete name, so the header is left for the compiler to report.
     let trailing = "define module foo.\nend\n";
-    assert!(format_source(trailing).unwrap().starts_with("define module foo.\n"));
+    assert!(
+        format_source(trailing)
+            .unwrap()
+            .starts_with("define module foo.\n")
+    );
 }

@@ -18,7 +18,10 @@ fn keeps_attolang_equality_operator_spelling_and_is_idempotent() {
     for (name, expr, canonical) in cases {
         let input = format!("fnc check() -> bool ::\n  return {expr};\nend\n");
         let once = format_source(&input).expect(name);
-        assert!(once.contains(&format!("return {canonical};")), "{name}: {once}");
+        assert!(
+            once.contains(&format!("return {canonical};")),
+            "{name}: {once}"
+        );
         let twice = format_source(&once).expect(name);
         assert_eq!(once, twice, "{name}: formatter is not idempotent");
     }
@@ -35,7 +38,10 @@ end
 "#;
     let output = format_source(input).unwrap();
     assert!(output.contains("return x neq 8;"), "{output}");
-    assert!(output.contains("x eq 7; x neq 8; x !eq 8; x == 7; x != 7"), "{output}");
+    assert!(
+        output.contains("x eq 7; x neq 8; x !eq 8; x == 7; x != 7"),
+        "{output}"
+    );
     assert!(output.contains(r#""eq neq !eq == !=""#), "{output}");
     assert_eq!(output, format_source(&output).unwrap());
 }
@@ -49,10 +55,22 @@ fn does_not_rewrite_unsupported_operators_into_valid_attolang_operators() {
             // Rejecting invalid syntax is also safe, but if this formatter
             // passes it through, it must not delete or rewrite a byte of
             // the unsupported operator expression.
-            assert!(output.contains(&format!("return {expr};")), "{expr}: modified unsupported expression: {output}");
-            assert!(!output.contains("return 7 eq 7;"), "{expr}: rewritten to eq");
-            assert!(!output.contains("return 7 neq 8;"), "{expr}: rewritten to neq");
-            assert!(!output.contains("return 7 !eq 8;"), "{expr}: rewritten to !eq");
+            assert!(
+                output.contains(&format!("return {expr};")),
+                "{expr}: modified unsupported expression: {output}"
+            );
+            assert!(
+                !output.contains("return 7 eq 7;"),
+                "{expr}: rewritten to eq"
+            );
+            assert!(
+                !output.contains("return 7 neq 8;"),
+                "{expr}: rewritten to neq"
+            );
+            assert!(
+                !output.contains("return 7 !eq 8;"),
+                "{expr}: rewritten to !eq"
+            );
         }
     }
 }
@@ -69,7 +87,10 @@ end
     let once = format_source(src).expect("ordinary identifier spellings");
     assert!(once.contains("eq_value"), "{once}");
     assert!(once.contains("unequal_value"), "{once}");
-    assert!(once.contains("return eq_value neq unequal_value;"), "{once}");
+    assert!(
+        once.contains("return eq_value neq unequal_value;"),
+        "{once}"
+    );
     assert_eq!(once, format_source(&once).unwrap());
 }
 
@@ -84,7 +105,10 @@ fn no_operator_rewrites_inside_multiline_comments_and_strings() {
 end
 "#;
     let once = format_source(src).expect("valid operator source");
-    assert!(once.contains("7 == 7; 7 != 8; 7 eq 7; 7 neq 8; 7 !eq 8;"), "{once}");
+    assert!(
+        once.contains("7 == 7; 7 != 8; 7 eq 7; 7 neq 8; 7 !eq 8;"),
+        "{once}"
+    );
     assert!(once.contains("\"7 eq 7; 7 neq 8; 7 !eq 8;\""), "{once}");
     // Code regions canonicalize `!eq` to `neq`; comments and strings do not.
     assert!(once.contains("return 7 neq 8;"), "{once}");

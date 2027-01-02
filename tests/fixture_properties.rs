@@ -393,5 +393,9 @@ fn inline_method_fixture_preserves_current_marker_and_rejects_retired_marker() {
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     let legacy = current.replace("pub mtd two()", "pub method two()");
     let err = format_source(&legacy).expect_err("retired method marker must reject");
-    assert!(err.message().contains("obsolete method introducer"), "{}", err.message());
+    assert!(
+        err.message().contains("obsolete method introducer"),
+        "{}",
+        err.message()
+    );
 }

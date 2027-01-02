@@ -576,7 +576,10 @@ fn recursive_discovery_includes_atto_and_legacy_ores_but_not_other_extensions() 
     let output = String::from_utf8_lossy(&directory.stdout);
     assert!(output.contains("a.atto"), "expected .atto: {output}");
     assert!(output.contains("b.ores"), "expected legacy .ores: {output}");
-    assert!(!output.contains("c.txt"), "other extension selected: {output}");
+    assert!(
+        !output.contains("c.txt"),
+        "other extension selected: {output}"
+    );
     assert!(repo.run(&["src/a.atto"]).status.success());
     assert_eq!(fs::read_to_string(atto).unwrap(), UNFORMATTED);
     assert_eq!(fs::read_to_string(ores).unwrap(), UNFORMATTED);
@@ -602,8 +605,12 @@ fn analyze_requires_explicit_compiler_selection() {
 fn analyze_incomplete_compiler_fails_closed_without_versioned_result() {
     let repo = TempRepo::new("analyze-unsupported");
     let source = repo.write("sample.atto", UNFORMATTED);
-    let compiler = write_script(&repo, "compiler", r#"echo "effect inference unsupported" >&2
-exit 2"#);
+    let compiler = write_script(
+        &repo,
+        "compiler",
+        r#"echo "effect inference unsupported" >&2
+exit 2"#,
+    );
     let output = analyze_command(&repo)
         .env("ORESLANG_BIN", compiler)
         .args(["--analyze", "sample.atto"])
@@ -641,7 +648,10 @@ fn analyze_real_llvm_compiler_bridge_is_inconclusive() {
         .unwrap();
     assert_eq!(native.status.code(), Some(2), "{native:?}");
     assert!(String::from_utf8_lossy(&native.stderr).contains("effects inconclusive"));
-    assert!(native.stdout.is_empty(), "LLVM IR must not escape analysis mode");
+    assert!(
+        native.stdout.is_empty(),
+        "LLVM IR must not escape analysis mode"
+    );
     let output = analyze_command(&repo)
         .env("ORESLANG_BIN", &compiler)
         .args(["--analyze", "src"])
@@ -650,7 +660,10 @@ fn analyze_real_llvm_compiler_bridge_is_inconclusive() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("effects inconclusive"), "{stderr}");
-    assert!(stderr.contains("compiler analysis unsupported or failed"), "{stderr}");
+    assert!(
+        stderr.contains("compiler analysis unsupported or failed"),
+        "{stderr}"
+    );
     assert_eq!(fs::read_to_string(atto).unwrap(), valid);
     assert_eq!(fs::read_to_string(ores).unwrap(), valid);
     assert_eq!(fs::read_to_string(bad).unwrap(), invalid);
@@ -933,8 +946,11 @@ fn analyze_propagates_inconclusive_status_without_claiming_success() {
     repo.write("b.atto", UNFORMATTED);
     // Inconclusive requires a versioned result record; a bare exit 2 is
     // treated as an unsupported compiler (fail-closed, exit 1).
-    let compiler = write_script(&repo, "compiler",
-        r#"printf 'ORES-ANALYZE-V0\tstatus=known\n'; exit 2"#);
+    let compiler = write_script(
+        &repo,
+        "compiler",
+        r#"printf 'ORES-ANALYZE-V0\tstatus=known\n'; exit 2"#,
+    );
     let output = analyze_command(&repo)
         .env("ORESLANG_BIN", compiler)
         .args(["--analyze", "a.atto", "b.atto"])
@@ -985,8 +1001,10 @@ fn analyze_timeout_terminates_background_wrapper_descendants() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("analysis timed out"));
     std::thread::sleep(std::time::Duration::from_secs(4));
-    assert!(!repo.root.join("leaked").exists(),
-        "a timed-out compiler wrapper left a background writer alive");
+    assert!(
+        !repo.root.join("leaked").exists(),
+        "a timed-out compiler wrapper left a background writer alive"
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1226,7 +1244,6 @@ fn explicit_atto_input_is_formatted_and_help_documents_atto_discovery() {
     let help = String::from_utf8_lossy(&output.stdout);
     assert!(help.contains("*.atto and legacy *.ores"), "{help}");
 }
-
 
 #[test]
 fn write_replaces_only_requested_hardlink_path() {

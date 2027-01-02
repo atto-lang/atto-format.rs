@@ -14,7 +14,10 @@ fn spec_consumer_snapshot_advertises_no_unearned_guest_parity() {
         "semantic_ast_equivalence",
         "not_executed",
     ] {
-        assert!(CONSUMER.contains(phrase), "missing registry field: {phrase}");
+        assert!(
+            CONSUMER.contains(phrase),
+            "missing registry field: {phrase}"
+        );
     }
 }
 

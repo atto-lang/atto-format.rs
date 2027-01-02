@@ -102,9 +102,8 @@ fn disallowed_terminal_and_bidi_controls_fail_closed_even_in_comments() {
     // LLVM #1834/#1839 and .NET #540: reject at source preflight,
     // including lexically ignored or quoted source.
     for control in [
-        '\u{1b}', '\u{7f}', '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}',
-        '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}',
-        '\u{2067}', '\u{2068}', '\u{2069}',
+        '\u{1b}', '\u{7f}', '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}',
+        '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
     ] {
         for wrapper in ["// ", "const string text = \""] {
             let source = if wrapper.starts_with("//") {
@@ -190,10 +189,15 @@ bar;
 "#;
     let output = fixed_point(source);
     assert!(
-        output.contains("    spawn Producer()\n      pipe spawn Transformer()\n      pipe spawn Consumer();"),
+        output.contains(
+            "    spawn Producer()\n      pipe spawn Transformer()\n      pipe spawn Consumer();"
+        ),
         "{output}"
     );
-    assert!(output.contains("  val ready = foo ^^\n    bar;"), "{output}");
+    assert!(
+        output.contains("  val ready = foo ^^\n    bar;"),
+        "{output}"
+    );
     assert!(output.contains("  ^ 42;"), "{output}");
 }
 
@@ -205,8 +209,14 @@ fn exact_merged_java_boolean_punctuation_corpus_formats_idempotently() {
     let source = include_str!("fixtures/merged-java-logical-punctuation-v1.atto");
     let output = fixed_point(source);
     assert!(output.contains("(false ^^ true) eq true"), "{output}");
-    assert!(output.contains("(true ^^ true ^^ true) eq true"), "{output}");
-    assert!(output.contains("(false || true ^^ true && false) eq true"), "{output}");
+    assert!(
+        output.contains("(true ^^ true ^^ true) eq true"),
+        "{output}"
+    );
+    assert!(
+        output.contains("(false || true ^^ true && false) eq true"),
+        "{output}"
+    );
     assert!(!output.contains("^ ^"), "{output}");
 }
 
@@ -258,7 +268,10 @@ fn bounded_actor_pipe_stage_counts_remain_in_order_for_2_3_and_16() {
         }
         source.push_str("^ 42;\n}\n");
         let output = fixed_point(&source);
-        assert!(output.contains("    spawn Stage0()\n"), "{stages}: {output}");
+        assert!(
+            output.contains("    spawn Stage0()\n"),
+            "{stages}: {output}"
+        );
         for index in 1..stages {
             assert!(
                 output.contains(&format!("      pipe spawn Stage{index}()")),

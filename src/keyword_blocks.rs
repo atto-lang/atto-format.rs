@@ -458,30 +458,33 @@ fn return_expression_is_multiline(tokens: &[Token<'_>], next: &str) -> bool {
     let expression_head = tokens.get(1).map(|token| token.text);
     let expression_tail = tokens.last().map(|token| token.text);
 
-    matches!(expression_head, Some("match" | "select" | "switch" | "do" | "maybe"))
-        || matches!(
-            expression_tail,
-            Some(
-                "match"
-                    | "select"
-                    | "switch"
-                    | "over"
-                    | "from"
-                    | "with"
-                    | "as"
-                    | "is"
-                    | "await"
-                    | "then"
-                    | "do"
-                    | "and"
-                    | "or"
-                    | "eq"
-                    | "neq"
-            )
+    matches!(
+        expression_head,
+        Some("match" | "select" | "switch" | "do" | "maybe")
+    ) || matches!(
+        expression_tail,
+        Some(
+            "match"
+                | "select"
+                | "switch"
+                | "over"
+                | "from"
+                | "with"
+                | "as"
+                | "is"
+                | "await"
+                | "then"
+                | "do"
+                | "and"
+                | "or"
+                | "eq"
+                | "neq"
         )
-        || [".", "?.", "(", "[", "+", "-", "*", "/", "&&", "||", "^^", "|>", "<|", "<<", ">>"]
-            .iter()
-            .any(|prefix| next.starts_with(prefix))
+    ) || [
+        ".", "?.", "(", "[", "+", "-", "*", "/", "&&", "||", "^^", "|>", "<|", "<<", ">>",
+    ]
+    .iter()
+    .any(|prefix| next.starts_with(prefix))
         || next.starts_with("/*")
         || ["on", "when", "case", "default", "as", "is", "with", "over"]
             .iter()
@@ -876,7 +879,10 @@ mod tests {
 
     #[test]
     fn caret_return_in_compact_keyword_if_splits_before_fi() {
-        assert_eq!(normalize("if ready then ^ 42 fi"), "if ready then\n ^ 42;\nfi");
+        assert_eq!(
+            normalize("if ready then ^ 42 fi"),
+            "if ready then\n ^ 42;\nfi"
+        );
     }
 
     #[test]
