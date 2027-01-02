@@ -18,7 +18,8 @@ mtd (Foo mut self.state.{counter, xyz}) update(): void {
 
 #[test]
 fn single_field_receiver_remains_a_field_projection() {
-    let src = "declare actor Foo;\nmtd (Foo mut self.state.counter) increment(): void { return; }\n";
+    let src =
+        "declare actor Foo;\nmtd (Foo mut self.state.counter) increment(): void { return; }\n";
     let output = format_source(src).expect("single-field receiver must format");
     assert!(output.contains("self.state.counter"), "{output}");
     assert_eq!(format_source(&output).unwrap(), output);
@@ -32,7 +33,10 @@ fn named_receiver_and_body_binding_survive_production_formatter() {
         );
         let output = format_source(&src).expect("named projected receiver must format");
         assert!(output.contains(&format!("{binding}.state.")), "{output}");
-        assert!(output.contains(&format!("{binding}.handle_state")), "{output}");
+        assert!(
+            output.contains(&format!("{binding}.handle_state")),
+            "{output}"
+        );
         assert_eq!(format_source(&output).unwrap(), output);
     }
 }

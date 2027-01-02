@@ -67,8 +67,14 @@ fn multiline_directional_operations_and_caret_returns_do_not_terminate_early() {
     let output = fixed_point(source);
     assert!(output.contains("stdio.out <<\n"), "{output}");
     assert!(output.contains("    \"hello\";"), "{output}");
-    assert!(output.contains("stdio.in\n    >> val pending_line;"), "{output}");
-    assert!(output.contains("^ pending_line\n    |> transform_result;"), "{output}");
+    assert!(
+        output.contains("stdio.in\n    >> val pending_line;"),
+        "{output}"
+    );
+    assert!(
+        output.contains("^ pending_line\n    |> transform_result;"),
+        "{output}"
+    );
     assert!(!output.contains("^ pending_line;\n"), "{output}");
 }
 
@@ -89,7 +95,10 @@ fn comments_strings_and_generic_type_closers_are_opaque() {
     ] {
         assert!(output.contains(expected), "missing {expected:?}: {output}");
     }
-    assert!(output.contains(r#"">> << ^ pipe spawn Fake()""#), "{output}");
+    assert!(
+        output.contains(r#"">> << ^ pipe spawn Fake()""#),
+        "{output}"
+    );
 }
 
 #[test]
@@ -104,7 +113,10 @@ fn actor_pipeline_state_does_not_leak_into_other_statements() {
 }
 "#;
     let output = fixed_point(source);
-    assert!(output.contains("    spawn A()\n      pipe spawn B();"), "{output}");
+    assert!(
+        output.contains("    spawn A()\n      pipe spawn B();"),
+        "{output}"
+    );
     assert!(output.contains("  source\n    pipe transform;"), "{output}");
 }
 
@@ -130,6 +142,9 @@ pipe spawn Consumer();
 #[test]
 fn caret_return_in_keyword_conditional_is_not_dropped_or_duplicated() {
     let output = fixed_point("fnc evaluate() -> int {\nif ready then ^ 42 fi\n^ 0\n}\n");
-    assert!(output.contains("  if ready then\n    ^ 42;\n  fi"), "{output}");
+    assert!(
+        output.contains("  if ready then\n    ^ 42;\n  fi"),
+        "{output}"
+    );
     assert!(output.contains("  ^ 0;\n"), "{output}");
 }

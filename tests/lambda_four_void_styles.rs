@@ -27,8 +27,14 @@ return;
 }
 "#;
     let once = format_source(source).unwrap();
-    assert!(once.contains("\"|foo: int, x: string| : void -> {\""), "{once}");
-    assert!(once.contains("// |foo: int, x: string| : void ->"), "{once}");
+    assert!(
+        once.contains("\"|foo: int, x: string| : void -> {\""),
+        "{once}"
+    );
+    assert!(
+        once.contains("// |foo: int, x: string| : void ->"),
+        "{once}"
+    );
     assert!(once.contains("|int foo, string x| : void ->"), "{once}");
     assert_eq!(format_source(&once).unwrap(), once);
 }

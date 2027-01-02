@@ -139,7 +139,9 @@ fn matching_select_end(tokens: &[Token<'_>], over: usize) -> Option<usize> {
 // reinterpret a shift expression, add a colon, or repair malformed operators.
 fn stream_receive_body(tokens: &[Token<'_>], arm: usize, limit: usize) -> Option<usize> {
     fn identifier(s: &str) -> bool {
-        s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        s.chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
             && s.chars().all(|c| c.is_alphanumeric() || c == '_')
     }
     let body = arm.checked_add(8)?;
@@ -149,10 +151,14 @@ fn stream_receive_body(tokens: &[Token<'_>], arm: usize, limit: usize) -> Option
     let t = tokens.get(arm..=body)?;
     (matches!(t[0].text, "when" | "on" | "case")
         && identifier(t[1].text)
-        && t[2].text == ">" && t[3].text == ">" && t[2].end == t[3].start
+        && t[2].text == ">"
+        && t[3].text == ">"
+        && t[2].end == t[3].start
         && matches!(t[4].text, "val" | "let" | "const")
         && identifier(t[5].text)
-        && t[6].text == "-" && t[7].text == ">" && t[6].end == t[7].start
+        && t[6].text == "-"
+        && t[7].text == ">"
+        && t[6].end == t[7].start
         && t[8].text == "{")
         .then_some(body)
 }
@@ -251,13 +257,18 @@ fn slim_arrow_before_select_body(
                 // Never scan arbitrarily beyond a possible legacy body.
                 let end = matching_brace(tokens, i)?;
                 let next = end + 1;
-                let is_arrow = |at: usize| at + 1 < limit
-                    && tokens[at].text == "-" && tokens[at + 1].text == ">";
+                let is_arrow = |at: usize| {
+                    at + 1 < limit && tokens[at].text == "-" && tokens[at + 1].text == ">"
+                };
                 if is_arrow(next) {
                     return Some(next);
                 }
                 let name = tokens.get(next)?;
-                let is_name = name.text.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                let is_name = name
+                    .text
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
                     && name.text.chars().all(|c| c.is_alphanumeric() || c == '_')
                     && !matches!(name.text, "when" | "case" | "on" | "default");
                 return (is_name && is_arrow(next + 1)).then_some(next + 1);

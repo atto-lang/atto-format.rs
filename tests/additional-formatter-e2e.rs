@@ -1,7 +1,7 @@
 //! Additional end-to-end formatter tests: idempotency, lexical masking,
 //! error reporting and the `is_formatted` predicate. Formatter-only
 //! contracts; no compiler or guest parity is claimed.
-use oreslang_format::{format_source, format_source_with_mtd, is_formatted, FormatError};
+use oreslang_format::{FormatError, format_source, format_source_with_mtd, is_formatted};
 
 #[test]
 fn formatting_is_idempotent_and_preserves_strings_and_comments() {

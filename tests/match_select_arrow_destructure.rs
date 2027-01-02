@@ -11,10 +11,14 @@ default: -> { fallback(); }
 }
 "#;
     let formatted = format_source(source).expect("valid select projections should format");
-    assert!(formatted.contains("when readch messages: let {x,y} -> {"), "{formatted}");
-    assert!(formatted.contains(
-        "when readch messages: const [int id, string name] -> {"
-    ), "{formatted}");
+    assert!(
+        formatted.contains("when readch messages: let {x,y} -> {"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("when readch messages: const [int id, string name] -> {"),
+        "{formatted}"
+    );
     assert!(formatted.contains("default: -> {"), "{formatted}");
     assert!(!formatted.contains("case readch"), "{formatted}");
     assert_eq!(format_source(&formatted).unwrap(), formatted);
@@ -46,7 +50,10 @@ case readch messages: val msg { consume(msg); }
 }
 "#;
     let formatted = format_source(source).unwrap();
-    assert!(formatted.contains("when readch messages: val msg {"), "{formatted}");
+    assert!(
+        formatted.contains("when readch messages: val msg {"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -59,7 +66,10 @@ when readch input: {foo: int} record -> { consume(record.foo); }
 }
 "#;
     let formatted = format_source(source).unwrap();
-    assert!(formatted.contains("when readch input: {foo: int} record -> {"), "{formatted}");
+    assert!(
+        formatted.contains("when readch input: {foo: int} record -> {"),
+        "{formatted}"
+    );
     assert_eq!(format_source(&formatted).unwrap(), formatted);
 }
 
@@ -70,6 +80,9 @@ fn named_record_arrow_does_not_consume_a_later_arm_or_split_operator() {
     let source = "select { when readch input: { use(1); } when readch next: {foo: int} record -> { use(record.foo); } }";
     let out = format_source(source).unwrap();
     assert!(out.contains("when readch input: {"), "{out}");
-    assert!(out.contains("when readch next: {foo: int} record -> {"), "{out}");
+    assert!(
+        out.contains("when readch next: {foo: int} record -> {"),
+        "{out}"
+    );
     assert_eq!(format_source(&out).unwrap(), out);
 }

@@ -81,7 +81,11 @@ pub(crate) fn canonicalize_neq_alias(source: &str) -> String {
             result.push_str(&source[last_copied..index]);
             // An adjacent left operand must not concatenate with the
             // canonical `neq` identifier: `foo!eq bar` -> `foo neq bar`.
-            if source[..index].chars().next_back().is_some_and(is_name_character) {
+            if source[..index]
+                .chars()
+                .next_back()
+                .is_some_and(is_name_character)
+            {
                 result.push(' ');
             }
             result.push_str("neq");
@@ -140,7 +144,10 @@ mod tests {
     #[test]
     fn no_rewrite_inside_identifiers_or_in_legacy_not_equal() {
         let input = "foo!equivalent a != b a!eq b";
-        assert_eq!(canonicalize_neq_alias(input), "foo!equivalent a != b a neq b");
+        assert_eq!(
+            canonicalize_neq_alias(input),
+            "foo!equivalent a != b a neq b"
+        );
     }
 
     #[test]

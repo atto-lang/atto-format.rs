@@ -25,7 +25,10 @@ return 0;
         "// (take! z) as Dyn<Other> is commentary, not a conversion.",
         "\"(take! quoted) as Dyn<Printable>\"",
     ] {
-        assert!(formatted.contains(wanted), "lost or changed {wanted}: {formatted}");
+        assert!(
+            formatted.contains(wanted),
+            "lost or changed {wanted}: {formatted}"
+        );
     }
     assert_eq!(format_source(&formatted).unwrap(), formatted);
     assert!(is_formatted(&formatted).unwrap());

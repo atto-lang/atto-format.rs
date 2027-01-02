@@ -361,7 +361,10 @@ end
     let got = format_source(source).unwrap();
     assert!(got.contains("  susp load() -> int {"), "{got}");
     assert!(got.contains("  susp flush() -> int {"), "{got}");
-    assert!(got.contains("  abstract private required() => int;"), "{got}");
+    assert!(
+        got.contains("  abstract private required() => int;"),
+        "{got}"
+    );
     assert_eq!(format_source(&got).unwrap(), got);
 }
 
@@ -374,22 +377,46 @@ fn malformed_module_prefixes_are_never_rewritten_into_exports() {
         "pub module Internal as\nend\n",
         "define module define Internal as\nend\n",
     ] {
-        let formatted = format_source(source).expect("formatter must keep invalid syntax diagnosable");
-        assert_eq!(formatted.lines().next().unwrap(), source.lines().next().unwrap(), "{source:?} -> {formatted:?}");
+        let formatted =
+            format_source(source).expect("formatter must keep invalid syntax diagnosable");
+        assert_eq!(
+            formatted.lines().next().unwrap(),
+            source.lines().next().unwrap(),
+            "{source:?} -> {formatted:?}"
+        );
         assert_eq!(format_source(&formatted).unwrap(), formatted);
     }
     // Misordered visibility after `module` is canonicalized to the
     // `define <visibility> module` form (main's module-header rule) and
     // stays idempotent; it is never dropped silently.
     for (source, canonical) in [
-        ("define module pub Internal as\nend\n", "define pub module Internal as\nend\n"),
-        ("define module private Internal as\nend\n", "define private module Internal as\nend\n"),
-        ("define private module pub Internal as\nend\n", "define private module pub Internal as\nend\n"),
-        ("define pub module private Internal as\nend\n", "define pub module private Internal as\nend\n"),
-        ("module define pub Internal as\nend\n", "define pub module Internal as\nend\n"),
-        ("module pub define Internal as\nend\n", "define pub module Internal as\nend\n"),
+        (
+            "define module pub Internal as\nend\n",
+            "define pub module Internal as\nend\n",
+        ),
+        (
+            "define module private Internal as\nend\n",
+            "define private module Internal as\nend\n",
+        ),
+        (
+            "define private module pub Internal as\nend\n",
+            "define private module pub Internal as\nend\n",
+        ),
+        (
+            "define pub module private Internal as\nend\n",
+            "define pub module private Internal as\nend\n",
+        ),
+        (
+            "module define pub Internal as\nend\n",
+            "define pub module Internal as\nend\n",
+        ),
+        (
+            "module pub define Internal as\nend\n",
+            "define pub module Internal as\nend\n",
+        ),
     ] {
-        let formatted = format_source(source).expect("formatter must keep invalid syntax diagnosable");
+        let formatted =
+            format_source(source).expect("formatter must keep invalid syntax diagnosable");
         assert_eq!(formatted, canonical, "{source:?} -> {formatted:?}");
         assert_eq!(format_source(&formatted).unwrap(), formatted);
     }

@@ -13,8 +13,14 @@ return 0;
 }
 "#;
     let output = format_source(source).expect("named inference should format");
-    for marker in ["Record<infer T1>", "Tuple<infer T2>", "struct<infer T3>",
-                   "Record<T1>", "Tuple<T2>", "struct<T3>"] {
+    for marker in [
+        "Record<infer T1>",
+        "Tuple<infer T2>",
+        "struct<infer T3>",
+        "Record<T1>",
+        "Tuple<T2>",
+        "struct<T3>",
+    ] {
         assert!(output.contains(marker), "lost {marker}: {output}");
     }
     assert_eq!(format_source(&output).unwrap(), output);
@@ -22,15 +28,27 @@ return 0;
 
 #[test]
 fn callable_aggregate_and_typeof_sequence_roundtrip() {
-    for body in ["return (input.a, input.b, input.c);",
-                 "return seq (input.a, input.b, input.c);",
-                 "return seq input.a, input.b, input.c;"] {
-        let ret = if body.starts_with("return seq") { "typeof input.c" } else { "Tuple<T2>" };
-        let source = format!("const Record<infer T1> r = (a=true, b=\"xyz\", c=5);\nconst Tuple<infer T2> t = (true, \"xyz\", 5);\nfnc process(Record<T1> input) -> {ret} {{ {body} }}");
+    for body in [
+        "return (input.a, input.b, input.c);",
+        "return seq (input.a, input.b, input.c);",
+        "return seq input.a, input.b, input.c;",
+    ] {
+        let ret = if body.starts_with("return seq") {
+            "typeof input.c"
+        } else {
+            "Tuple<T2>"
+        };
+        let source = format!(
+            "const Record<infer T1> r = (a=true, b=\"xyz\", c=5);\nconst Tuple<infer T2> t = (true, \"xyz\", 5);\nfnc process(Record<T1> input) -> {ret} {{ {body} }}"
+        );
         let output = format_source(&source).expect("aggregate callable should format");
         assert!(output.contains("Record<T1>"), "{output}");
         assert!(output.contains(ret), "{output}");
-        assert_eq!(output.contains("seq"), body.starts_with("return seq"), "{output}");
+        assert_eq!(
+            output.contains("seq"),
+            body.starts_with("return seq"),
+            "{output}"
+        );
         assert_eq!(format_source(&output).unwrap(), output);
     }
 }
