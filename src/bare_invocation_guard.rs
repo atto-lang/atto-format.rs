@@ -213,3 +213,78 @@ mod tests {
         }
     }
 }
+
+/// Lines where adding a terminator or flattening indentation changes a named call.
+/// Track complete leading labels, never matching text inside quotes or comments.
+#[derive(Default)]
+pub(crate) struct NamedLines {
+    pub heads: std::collections::HashSet<usize>,
+    pub arguments: std::collections::HashSet<usize>,
+}
+
+pub(crate) fn named_lines(source: &str) -> NamedLines {
+    let mut result = NamedLines::default();
+    let ts = tokens(source);
+    let item = |i: usize| {
+        let (Some(a), Some(b)) = (ts.get(i), ts.get(i + 1)) else { return false };
+        if a.line != b.line { return false; }
+        let adjacent = a.end == b.start;
+        (adjacent && punct(Some(a), ':') && word(Some(b)).is_some())
+            || (word(Some(a)).is_some() && !punct(ts.get(i + 2), '=')
+                && (punct(Some(b), '=') || (adjacent && punct(Some(b), ':'))))
+    };
+    let mut i = 0;
+    let mut continuation = None;
+    while i < ts.len() {
+        let line = ts[i].line;
+        let mut end = i + 1;
+        while end < ts.len() && ts[end].line == line { end += 1; }
+        if continuation == Some(ts[i].start) && item(i) {
+            result.arguments.insert(line);
+            if punct(ts.get(end - 1), ';') { continuation = None; }
+            i = end;
+            continue;
+        }
+        continuation = None;
+        let mut head = match word(ts.get(i)) {
+            Some("return") => i + 1,
+            Some("val" | "const" | "let") if punct(ts.get(i + 2), '=') => i + 3,
+            _ => i,
+        };
+        if word(ts.get(head)) == Some("new") { head += 1; }
+        if head < end && callee(ts.get(head)) {
+            if head + 2 < end && punct(ts.get(head + 1), '.') && word(ts.get(head + 2)).is_some() {
+                head += 2;
+            } else if head + 3 < end && punct(ts.get(head + 1), ':')
+                && punct(ts.get(head + 2), ':') && word(ts.get(head + 3)) == Some("new") {
+                head += 3;
+            }
+            let mut first = head + 1;
+            // Ignore labels inside an ordinary delimited call in the first operand.
+            if first < end && !item(first) && gap(&ts[head], &ts[first])
+                && (scalar(ts.get(first)) || callee(ts.get(first))) {
+                let mut depth = 0usize;
+                while first < end {
+                    if depth == 0 && item(first) && gap(&ts[first - 1], &ts[first]) { break; }
+                    match ts[first].kind {
+                        Kind::Punct('(') => depth += 1,
+                        Kind::Punct(')') if depth > 0 => depth -= 1,
+                        Kind::Punct(';' | ',' | '{' | '}' | '?') if depth == 0 => break,
+                        _ => {}
+                    }
+                    first += 1;
+                }
+            }
+            if (first < end || first == head + 1) && item(first) && gap(&ts[first - 1], &ts[first]) {
+                if first < end {
+                    result.heads.insert(line);
+                } else if first == head + 1 && ts[first].start > ts[i].start {
+                    result.heads.insert(line);
+                    continuation = Some(ts[first].start);
+                }
+            }
+        }
+        i = end;
+    }
+    result
+}

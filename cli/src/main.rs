@@ -1,4 +1,4 @@
-use oreslang_format::{format_source, format_source_with_mtd, FormatError};
+use oreslang_format::{format_source, format_source_with_mtd, format_source_with_named_colons, FormatError};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -26,6 +26,7 @@ MODES:
                 Limits each file to ORESFMT_ANALYZE_TIMEOUT_SECS (default: 300)
 
 MIGRATION:
+    --named-colons  Prefer colon labels on simple bare calls
     --insert-mtd  Insert optional 'mtd' before bare class/actor methods
 
 WRITE SAFETY:
@@ -102,12 +103,26 @@ impl std::fmt::Display for FileFormatError {
 
 impl std::error::Error for FileFormatError {}
 
-fn format_file(path: &Path, input: &str, insert_mtd: bool) -> Result<String, FileFormatError> {
-    let result = if insert_mtd {
-        format_source_with_mtd(input)
-    } else {
-        format_source(input)
-    };
+#[derive(Clone, Copy, Default)]
+struct Style {
+    insert_mtd: bool,
+    named_colons: bool,
+}
+
+impl Style {
+    fn format(self, input: &str) -> Result<String, FormatError> {
+        if self.named_colons {
+            format_source_with_named_colons(input, self.insert_mtd)
+        } else if self.insert_mtd {
+            format_source_with_mtd(input)
+        } else {
+            format_source(input)
+        }
+    }
+}
+
+fn format_file(path: &Path, input: &str, style: Style) -> Result<String, FileFormatError> {
+    let result = style.format(input);
     result.map_err(|inner| FileFormatError {
         path: path.to_path_buf(),
         inner,
@@ -116,7 +131,7 @@ fn format_file(path: &Path, input: &str, insert_mtd: bool) -> Result<String, Fil
 
 fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut mode = Mode::DryRun;
-    let mut insert_mtd = false;
+    let mut style = Style::default();
     let mut explicit_mode: Option<&'static str> = None;
     let mut policy = WritePolicy::default();
     let mut paths = Vec::new();
@@ -146,7 +161,8 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                     "--stdout" => {
                         select_mode(&mut mode, &mut explicit_mode, Mode::Stdout, "--stdout")?
                     }
-                    "--insert-mtd" => insert_mtd = true,
+                    "--insert-mtd" => style.insert_mtd = true,
+                    "--named-colons" => style.named_colons = true,
                     "--ok-to-mod-dirty-files" => policy.allow_dirty_tracked = true,
                     "--ok-to-mod-untracked-files" => policy.allow_untracked = true,
                     "--ok-to-mod-outside-git" => policy.allow_outside_git = true,
@@ -188,7 +204,10 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         return Err("write-safety override flags require --write".into());
     }
 
-    if mode == Mode::Analyze && insert_mtd {
+    if mode == Mode::Analyze && style.named_colons {
+        return Err("--named-colons cannot be combined with --analyze".into());
+    }
+    if mode == Mode::Analyze && style.insert_mtd {
         return Err("--insert-mtd cannot be combined with --analyze".into());
     }
 
@@ -207,11 +226,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         let mut input = String::new();
         io::stdin().read_to_string(&mut input)?;
         reject_oversized("stdin", &input)?;
-        let formatted = if insert_mtd {
-            format_source_with_mtd(&input)?
-        } else {
-            format_source(&input)?
-        };
+        let formatted = style.format(&input)?;
 
         if mode == Mode::Check {
             return Ok(if formatted == input {
@@ -234,7 +249,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         let verified = collect_files(&paths)?;
         let input = fs::read_to_string(&verified[0])?;
         reject_oversized(&verified[0].display().to_string(), &input)?;
-        let formatted = format_file(&verified[0], &input, insert_mtd)?;
+        let formatted = format_file(&verified[0], &input, style)?;
         io::stdout().write_all(formatted.as_bytes())?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -254,7 +269,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                 let input = fs::read_to_string(&path)?;
                 reject_oversized(&path.display().to_string(), &input)?;
                 reject_oversized(&path.display().to_string(), &input)?;
-                let formatted = format_file(&path, &input, insert_mtd)?;
+                let formatted = format_file(&path, &input, style)?;
                 if formatted != input {
                     println!("would format {}", path.display());
                 }
@@ -269,7 +284,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                 // Report *every* formatter rejection, not just the first
                 // one, while preserving syntax failure exit code 1.
                 // I/O failures still stop immediately with exit code 2.
-                match format_file(&path, &input, insert_mtd) {
+                match format_file(&path, &input, style) {
                     Ok(formatted) if formatted != input => {
                         eprintln!("needs formatting: {}", path.display());
                         dirty = true;
@@ -287,7 +302,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
                 ExitCode::SUCCESS
             })
         }
-        Mode::Write => write_files(files, policy, insert_mtd),
+        Mode::Write => write_files(files, policy, style),
         Mode::Stdout => unreachable!("handled above"),
     }
 }
@@ -312,14 +327,14 @@ fn select_mode(
 fn write_files(
     files: Vec<PathBuf>,
     policy: WritePolicy,
-    insert_mtd: bool,
+    style: Style,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut changes = Vec::new();
 
     for path in files {
         let input = fs::read_to_string(&path)?;
         reject_oversized(&path.display().to_string(), &input)?;
-        let formatted = format_file(&path, &input, insert_mtd)?;
+        let formatted = format_file(&path, &input, style)?;
         if formatted != input {
             changes.push((path, input, formatted));
         }
